@@ -1,0 +1,24 @@
+# Doodlepros home (home.doodlepros.com)
+# Builds straight from GitHub. After a push: rebuild without cache, then restart.
+services:
+  dp-home:
+    build:
+      context: https://github.com/Nuggets75/home.git#main
+    image: dp-home:latest
+    container_name: dp-home
+    restart: unless-stopped
+    ports:
+      - "8091:8080"
+    environment:
+      # Used for the setup/invite links and link previews.
+      PUBLIC_URL: https://home.doodlepros.com
+      # Optional:
+      # MAX_IMAGE_MB: 25
+      # MAX_VIDEO_MB: 500
+      # VAULT_REFRESH_MINUTES: 30
+    volumes:
+      # Database and uploaded images/videos. Back this up.
+      - dp-home-data:/data
+
+volumes:
+  dp-home-data:

@@ -1,0 +1,153 @@
+// Doodlepros home: public pages, the admin panel and its API in one process.
+
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { db, UPLOAD_DIR } from './db.js';
+import { loadUser, ensureSetupLink, pruneExpired } from './auth.js';
+import { api } from './api.js';
+import { listPublished, getPageBySlug, redirectFor, groupMembers, groupsOf } from './pages.js';
+import { homePage, modsIndex, modPage, notFound } from './views.js';
+import { startVaultRefresh } from './vault.js';
+import { cleanTmp } from './uploads.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const ADMIN_DIR = path.join(ROOT, 'admin', 'dist');
+const PORT = Number(process.env.PORT || 8080);
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+
+const app = express();
+app.disable('x-powered-by');
+// Behind Nginx Proxy Manager: trust its X-Forwarded-* headers (one hop).
+app.set('trust proxy', process.env.TRUST_PROXY ?? 1);
+
+app.locals.publicUrl = (req) => PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+app.locals.assetVersion = Date.now().toString(36);
+
+const CSP = [
+  "default-src 'self'",
+  "img-src 'self' https: data: blob:",
+  "media-src 'self' https: blob:",
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'"
+].join('; ');
+
+app.use((req, res, next) => {
+  res.set({
+    'Content-Security-Policy': CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+  });
+  next();
+});
+
+app.get('/healthz', (_req, res) => {
+  db.prepare('SELECT 1').get();
+  res.json({ ok: true });
+});
+
+app.use('/assets', express.static(PUBLIC_DIR, { maxAge: '7d', index: false }));
+app.use('/uploads', express.static(UPLOAD_DIR, {
+  maxAge: '365d',
+  immutable: true,
+  index: false,
+  dotfiles: 'deny',
+  setHeaders(res) {
+    // Uploaded files are only ever shown, never run.
+    res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+  }
+}));
+app.get('/favicon.ico', (_req, res) => res.redirect(301, '/assets/logo.svg'));
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /api\nSitemap: ${app.locals.publicUrl(req)}/sitemap.xml\n`);
+});
+
+app.use(loadUser);
+
+app.use('/api', api);
+
+// ---------- admin panel (single-page app) ----------
+
+app.use('/admin', express.static(ADMIN_DIR, { index: false, redirect: false, maxAge: '7d', immutable: true }));
+app.get(['/admin', '/admin/*rest'], (_req, res) => {
+  const index = path.join(ADMIN_DIR, 'index.html');
+  if (!fs.existsSync(index)) return res.status(503).send('The admin panel has not been built. Run: npm run build:admin');
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(index);
+});
+
+// ---------- public pages ----------
+
+const send = (res, page, status = 200) => {
+  res.status(status).set('Cache-Control', 'no-cache').type('html').send(page);
+};
+
+app.get('/', (req, res) => {
+  const links = db.prepare('SELECT * FROM links WHERE hidden = 0 ORDER BY position, id').all();
+  const all = listPublished();
+  const featured = all.filter((p) => p.featured);
+  const rest = all.filter((p) => !p.featured);
+  const mods = [...featured, ...rest].slice(0, 10);
+  send(res, homePage(req, { links, mods, total: all.length }));
+});
+
+app.get('/mods', (req, res) => {
+  send(res, modsIndex(req, { pages: listPublished() }));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const base = app.locals.publicUrl(req);
+  const urls = ['/', '/mods', ...listPublished().map((p) => `/${p.slug}`)];
+  res.type('application/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map((u) => `  <url><loc>${base}${u}</loc></url>`).join('\n')}\n</urlset>\n`
+  );
+});
+
+app.get('/:slug', (req, res) => {
+  const raw = req.params.slug;
+  const slug = raw.toLowerCase();
+  if (slug !== raw && /^[a-z0-9-]+$/.test(slug)) return res.redirect(301, `/${slug}`);
+  const page = getPageBySlug(slug);
+  if (!page) {
+    const moved = redirectFor(slug);
+    if (moved) return res.redirect(301, `/${moved}`);
+    return send(res, notFound(req), 404);
+  }
+  const isDraft = page.status !== 'published';
+  if (isDraft && !req.user) return send(res, notFound(req), 404);
+  const members = page.kind === 'group' ? groupMembers(page.id) : [];
+  const groups = groupsOf(page.id);
+  const shownIds = new Set([page.id, ...members.map((m) => m.id), ...groups.map((g) => g.id)]);
+  const more = page.ownerId
+    ? listPublished().filter((p) => p.ownerId === page.ownerId && !shownIds.has(p.id)).slice(0, 5)
+    : [];
+  send(res, modPage(req, { page, members, groups, more, isDraft }));
+});
+
+app.use((req, res) => send(res, notFound(req), 404));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, _next) => {
+  console.error(`[web] ${req.method} ${req.originalUrl}:`, err);
+  res.status(500).type('text/plain').send('Something went wrong on the server.');
+});
+
+app.listen(PORT, () => {
+  console.log(`dp-home listening on port ${PORT}`);
+  ensureSetupLink(PUBLIC_URL || `http://localhost:${PORT}`);
+  startVaultRefresh();
+  pruneExpired();
+  cleanTmp();
+  setInterval(() => { pruneExpired(); cleanTmp(); }, 6 * 3600_000).unref();
+});
