@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, uploadFile, type Page, type PageSummary, type VaultMod } from '../api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, uploadFile, type Page, type VaultMod } from '../api';
 import { copyText, formatDate, formatWhen, Icon, Link, Modal, navigate, setNavigationBlocker, useSession, useToast } from '../lib';
 import { RichEditor } from '../editor/RichEditor';
 import { VaultPicker } from '../components/VaultPicker';
@@ -7,7 +7,6 @@ import { VaultPicker } from '../components/VaultPicker';
 type Form = {
   title: string;
   slug: string;
-  kind: 'mod' | 'group';
   status: 'draft' | 'published';
   summary: string;
   credits: string;
@@ -16,18 +15,17 @@ type Form = {
   modTypeSetting: string;
   ownIcon: string;
   vaultModId: number | null;
-  featured: boolean;
   ownerId: number | null;
-  members: { id: number; title: string; icon: string; status: string }[];
+  pickedSections: number[];
   bodyJson: any;
   bodyHtml: string;
 };
 
 const toForm = (p: Page): Form => ({
-  title: p.title, slug: p.slug, kind: p.kind, status: p.status, summary: p.summary,
+  title: p.title, slug: p.slug, status: p.status, summary: p.summary,
   credits: p.credits, tags: p.tags, versionLabel: p.versionLabel, modTypeSetting: p.modTypeSetting,
-  ownIcon: p.ownIcon, vaultModId: p.vaultModId, featured: p.featured, ownerId: p.ownerId,
-  members: p.members, bodyJson: p.bodyJson, bodyHtml: p.bodyHtml
+  ownIcon: p.ownIcon, vaultModId: p.vaultModId, ownerId: p.ownerId,
+  pickedSections: p.sections.filter((x) => x.mode === 'picked' && x.inIt).map((x) => x.id), bodyJson: p.bodyJson, bodyHtml: p.bodyHtml
 });
 
 export function EditorPage({ id }: { id: number }) {
@@ -49,7 +47,7 @@ function EditorForm({ initial }: { initial: Page }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [slugIssue, setSlugIssue] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | 'vault' | 'members' | 'delete'>(null);
+  const [dialog, setDialog] = useState<null | 'vault' | 'delete'>(null);
   const [users, setUsers] = useState<{ id: number; displayName: string }[]>([]);
   const isAdmin = user!.role === 'admin';
   const origin = location.origin;
@@ -80,7 +78,8 @@ function EditorForm({ initial }: { initial: Page }) {
     setSaving(true);
     const seqAtSave = editSeq.current;
     try {
-      const body = { ...form, status, members: form.members.map((m) => m.id) };
+      const { pickedSections, ...rest } = form;
+      const body = { ...rest, status, sections: pickedSections };
       const res = await api.put<{ page: Page; vaultError: string | null }>(`/pages/${page.id}`, body);
       setPage(res.page);
       setForm((f) => ({ ...f, status: res.page.status, slug: res.page.slug }));
@@ -146,7 +145,7 @@ function EditorForm({ initial }: { initial: Page }) {
           className="title-input"
           value={form.title}
           onChange={(e) => set('title', e.target.value)}
-          placeholder={form.kind === 'group' ? 'Group name' : 'Mod name'}
+          placeholder="Mod name"
           aria-label="Title"
           maxLength={120}
         />
@@ -211,35 +210,7 @@ function EditorForm({ initial }: { initial: Page }) {
           <p className="hint small">Ctrl+S saves. Drafts are only visible to editors.</p>
         </section>
 
-        <section className="panel">
-          <h3>Page type</h3>
-          <div className="seg seg-full" role="radiogroup" aria-label="Page type">
-            <button type="button" role="radio" aria-checked={form.kind === 'mod'} onClick={() => set('kind', 'mod')}>Mod</button>
-            <button type="button" role="radio" aria-checked={form.kind === 'group'} onClick={() => set('kind', 'group')}>Group of mods</button>
-          </div>
-        </section>
-
-        {form.kind === 'group' && (
-          <section className="panel">
-            <h3>Mods in this group</h3>
-            {form.members.length === 0 && <p className="hint small">No mods yet. Add the pages of the mods this group contains.</p>}
-            <ol className="members" role="list">
-              {form.members.map((m, i) => (
-                <li key={m.id}>
-                  {m.icon ? <img src={m.icon} alt="" /> : <span className="thumb-blank" />}
-                  <span className="member-title">{m.title}{m.status !== 'published' && <em> (draft)</em>}</span>
-                  <button type="button" className="icon-btn" aria-label={`Move ${m.title} up`} disabled={i === 0}
-                    onClick={() => { const a = [...form.members]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; set('members', a); }}><Icon name="up" size={15} /></button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${m.title} down`} disabled={i === form.members.length - 1}
-                    onClick={() => { const a = [...form.members]; [a[i + 1], a[i]] = [a[i], a[i + 1]]; set('members', a); }}><Icon name="down" size={15} /></button>
-                  <button type="button" className="icon-btn" aria-label={`Remove ${m.title}`}
-                    onClick={() => set('members', form.members.filter((x) => x.id !== m.id))}><Icon name="x" size={15} /></button>
-                </li>
-              ))}
-            </ol>
-            <button type="button" className="btn btn-small" onClick={() => setDialog('members')}><Icon name="plus" size={15} /> Add mods</button>
-          </section>
-        )}
+        <SectionsPanel page={page} picked={form.pickedSections} onChange={(ids) => set('pickedSections', ids)} />
 
         <section className="panel">
           <h3>FAF vault</h3>
@@ -295,9 +266,7 @@ function EditorForm({ initial }: { initial: Page }) {
 
         <section className="panel">
           <h3>Details</h3>
-          {form.kind === 'mod' && (
-            <>
-              <label className="field">
+          <label className="field">
                 <span>Type</span>
                 {vault ? (
                   <input value={vault.type === 'SIM' ? 'Sim mod (from the vault)' : 'UI mod (from the vault)'} disabled />
@@ -317,8 +286,6 @@ function EditorForm({ initial }: { initial: Page }) {
                   <input value={form.versionLabel} onChange={(e) => set('versionLabel', e.target.value)} maxLength={40} placeholder="e.g. 3" />
                 )}
               </label>
-            </>
-          )}
           <label className="field">
             <span>Credits</span>
             <input value={form.credits} onChange={(e) => set('credits', e.target.value)} maxLength={200} placeholder="e.g. Based on Supreme Score Board 2 by HUSSAR" />
@@ -333,10 +300,6 @@ function EditorForm({ initial }: { initial: Page }) {
         {isAdmin && (
           <section className="panel">
             <h3>Admin</h3>
-            <label className="check">
-              <input type="checkbox" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} />
-              <span>Show first on the home page</span>
-            </label>
             <label className="field">
               <span>Owner</span>
               <select value={form.ownerId ?? ''} onChange={(e) => set('ownerId', Number(e.target.value))}>
@@ -365,13 +328,6 @@ function EditorForm({ initial }: { initial: Page }) {
             }}
           />
         </Modal>
-      )}
-      {dialog === 'members' && (
-        <MemberPicker
-          exclude={[page.id, ...form.members.map((m) => m.id)]}
-          onAdd={(p) => set('members', [...form.members, { id: p.id, title: p.title, icon: p.icon, status: p.status }])}
-          onClose={() => setDialog(null)}
-        />
       )}
       {dialog === 'delete' && (
         <Modal title="Delete this page?" onClose={() => setDialog(null)}>
@@ -422,37 +378,35 @@ function IconUpload({ onDone }: { onDone: (url: string) => void }) {
   );
 }
 
-function MemberPicker({ exclude, onAdd, onClose }: { exclude: number[]; onAdd: (p: PageSummary) => void; onClose: () => void }) {
-  const [pages, setPages] = useState<PageSummary[] | null>(null);
-  const [q, setQ] = useState('');
-  const [added, setAdded] = useState<number[]>([]);
-  useEffect(() => { api.get<{ pages: PageSummary[] }>('/pages').then((r) => setPages(r.pages)); }, []);
-  const shown = useMemo(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (pages || [])
-      .filter((p) => p.kind === 'mod' && !exclude.includes(p.id) && !added.includes(p.id))
-      .filter((p) => words.every((w) => `${p.title} ${p.ownerName}`.toLowerCase().includes(w)));
-  }, [pages, q, exclude, added]);
+function SectionsPanel({ page, picked, onChange }: { page: Page; picked: number[]; onChange: (ids: number[]) => void }) {
+  const auto = page.sections.filter((x) => x.mode === 'auto' && x.inIt);
+  const pickable = page.sections.filter((x) => x.mode === 'picked');
+  if (!auto.length && !pickable.length) {
+    return (
+      <section className="panel">
+        <h3>Sections</h3>
+        <p className="hint small">No sections yet. An admin can add them under Sections, like "Made by Deli" or "Sim mods".</p>
+      </section>
+    );
+  }
   return (
-    <Modal title="Add mods to the group" onClose={onClose} wide>
-      <span className="input-icon">
-        <Icon name="search" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a mod page" autoFocus aria-label="Find a mod page" />
-      </span>
-      <ul className="vault-results" role="list">
-        {shown.map((p) => (
-          <li key={p.id}>
-            {p.icon ? <img src={p.icon} alt="" width="48" height="48" /> : <span className="thumb-blank" />}
-            <div className="vault-result-text">
-              <strong>{p.title}</strong>
-              <span>by {p.ownerName}{p.status !== 'published' ? ', draft' : ''}</span>
-            </div>
-            <button type="button" className="btn btn-small" onClick={() => { onAdd(p); setAdded((a) => [...a, p.id]); }}>Add</button>
-          </li>
-        ))}
-        {pages && !shown.length && <li className="hint">No more mod pages to add. Make a page for each mod first.</li>}
-      </ul>
-      <div className="form-actions"><button type="button" className="btn btn-primary" onClick={onClose}>Done</button></div>
-    </Modal>
+    <section className="panel">
+      <h3>Sections</h3>
+      {auto.length > 0 && (
+        <p className="hint small">Automatically in: {auto.map((x) => x.title).join(', ')}.</p>
+      )}
+      {pickable.length > 0 && (
+        <>
+          <p className="hint small">Also list it in:</p>
+          {pickable.map((x) => (
+            <label key={x.id} className="check">
+              <input type="checkbox" checked={picked.includes(x.id)}
+                onChange={(e) => onChange(e.target.checked ? [...picked, x.id] : picked.filter((id) => id !== x.id))} />
+              <span>{x.title}</span>
+            </label>
+          ))}
+        </>
+      )}
+    </section>
   );
 }

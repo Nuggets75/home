@@ -3,7 +3,8 @@
 The DP clan's main site at **home.doodlepros.com**:
 
 - **Home page** with tiles linking to the DP web tools (FAFGuessr, FAF Daily, fafscribbl, ACU Skins, FAF Tournaments, FAF Web Client, FAF Audio). The tiles are edited in the admin panel, not in code.
-- **Mod pages** at `home.doodlepros.com/<name>`, written in a rich-text editor with images, videos, YouTube and tables. A page can be one mod or a group of mods. Put the page's link into the mod's vault description.
+- **Mod pages** at `home.doodlepros.com/<name>`, written in a rich-text editor with images, videos, YouTube and tables. Put the page's link into the mod's vault description.
+- **Sections** sort the mods into rows on the home page, each with its own page at `/mods/<section>`. Automatic sections fill themselves ("Made by Deli", "Sim mods", or both rules together); hand-picked ones hold the mods you choose ("Minigames"). A mod can be in several. Admins manage them under **Sections**; editors can tick hand-picked sections for their own pages.
 - **FAF vault sync**: link a page to its vault mod and the version, type, icon, release date and download stay current by themselves (every 30 minutes, or with "Update now").
 - **Accounts** for editors. Editors write and edit their own pages; admins can edit everything, change the home page and manage accounts.
 

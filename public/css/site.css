@@ -304,28 +304,31 @@ code {
 .lede { margin: 10px 0 0; max-width: 40rem; color: var(--text); font-size: 1.1rem; }
 
 .filters {
-  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 28px;
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px;
 }
-.search input, .select select {
+.search input {
   font: inherit; color: var(--cream);
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 10px; padding: 9px 14px;
 }
 .search input { width: min(320px, 80vw); }
 .search input::placeholder { color: var(--muted); }
-.search input:focus, .select select:focus { border-color: var(--teal-deep); outline: none; box-shadow: 0 0 0 3px rgba(92, 201, 192, 0.25); }
-.seg {
-  display: inline-flex; padding: 3px; gap: 2px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+.search input:focus { border-color: var(--teal-deep); outline: none; box-shadow: 0 0 0 3px rgba(92, 201, 192, 0.25); }
+/* ---------- section chips and rows ---------- */
+
+.section-desc { margin: -12px 0 20px; color: var(--muted); max-width: 44rem; }
+.all-mods-link { padding-top: 28px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.chip-link {
+  display: inline-block; padding: 6px 15px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line);
+  color: var(--text); text-decoration: none; font-weight: 550; font-size: 0.95rem;
 }
-.seg label { position: relative; }
-.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.seg span {
-  display: block; padding: 6px 14px; border-radius: 999px;
-  font-weight: 550; font-size: 0.95rem; color: var(--text);
-}
-.seg input:checked + span { background: var(--cream); color: var(--bg); }
-.seg input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: 2px; }
+.chip-link:hover { color: var(--cream); border-color: var(--line-strong); }
+.chip-link[aria-current="page"] { background: var(--cream); border-color: var(--cream); color: var(--bg); }
+.index-head .crumbs { margin-bottom: 14px; }
+.listed-in { margin: 16px 0 0; color: var(--muted); font-size: 0.95rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.listed-in .chip-link { font-size: 0.88rem; padding: 3px 12px; }
 
 /* ---------- mod page ---------- */
 
@@ -489,5 +492,4 @@ code {
   .card a { padding: 8px 8px 12px; }
   .filters { flex-direction: column; align-items: stretch; }
   .search input { width: 100%; }
-  .seg { overflow-x: auto; }
 }

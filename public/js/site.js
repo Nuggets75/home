@@ -34,30 +34,23 @@
     btn.replaceWith(iframe);
   });
 
-  // Mods index: search and filters
+  // Mods index: search within the list shown
   var form = document.querySelector('[data-filters]');
   if (form) {
     var cards = Array.prototype.slice.call(document.querySelectorAll('.cards .card'));
     var none = document.querySelector('[data-no-results]');
     var apply = function () {
-      var q = (form.q.value || '').trim().toLowerCase();
-      var typeInput = form.querySelector('input[name="type"]:checked');
-      var type = typeInput ? typeInput.value : '';
-      var owner = form.owner ? form.owner.value : '';
-      var words = q.split(/\s+/).filter(Boolean);
+      var words = (form.q.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
       var shown = 0;
       cards.forEach(function (c) {
         var hay = c.getAttribute('data-search');
-        var ok = (!type || c.getAttribute('data-type') === type) &&
-          (!owner || c.getAttribute('data-owner') === owner) &&
-          words.every(function (w) { return hay.indexOf(w) !== -1; });
+        var ok = words.every(function (w) { return hay.indexOf(w) !== -1; });
         c.hidden = !ok;
         if (ok) shown++;
       });
       if (none) none.hidden = shown !== 0;
     };
     form.addEventListener('input', apply);
-    form.addEventListener('change', apply);
     form.addEventListener('submit', function (e) { e.preventDefault(); });
     apply();
   }

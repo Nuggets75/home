@@ -121,14 +121,59 @@ const MIGRATIONS = [
   CREATE INDEX pages_status ON pages(status, updated_at);
   CREATE INDEX pages_owner ON pages(owner_id);
   CREATE INDEX sessions_user ON sessions(user_id);
-  `
+  `,
+
+  // 2: sections replace "group of mods" pages. A section is a heading with
+  // mods under it, filled automatically (made by someone, UI or sim) or by
+  // hand. Every page is a mod now; the "featured" flag goes too, a
+  // hand-picked section does that job.
+  (d) => {
+    d.exec(`
+      CREATE TABLE sections (
+        id          INTEGER PRIMARY KEY,
+        slug        TEXT NOT NULL UNIQUE,
+        title       TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        mode        TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto', 'picked')),
+        owner_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        mod_type    TEXT NOT NULL DEFAULT '' CHECK (mod_type IN ('', 'UI', 'SIM')),
+        on_home     INTEGER NOT NULL DEFAULT 1,
+        position    INTEGER NOT NULL DEFAULT 0,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+      );
+      CREATE TABLE section_items (
+        section_id INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+        page_id    INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+        position   INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (section_id, page_id)
+      );
+    `);
+    // Old group pages become hand-picked sections with the same mods.
+    const groups = d.prepare("SELECT id, slug, title FROM pages WHERE kind = 'group'").all();
+    const insSection = d.prepare(
+      `INSERT INTO sections (slug, title, mode, position, created_at, updated_at) VALUES (?, ?, 'picked', ?, ?, ?)`
+    );
+    const insItem = d.prepare('INSERT INTO section_items (section_id, page_id, position) SELECT ?, page_id, position FROM group_items WHERE group_id = ?');
+    groups.forEach((g, i) => {
+      const info = insSection.run(g.slug, g.title, i, Date.now(), Date.now());
+      insItem.run(info.lastInsertRowid, g.id);
+    });
+    d.exec(`
+      DROP TABLE group_items;
+      ALTER TABLE pages DROP COLUMN kind;
+      ALTER TABLE pages DROP COLUMN featured;
+    `);
+  }
 ];
 
 function migrate() {
   const current = db.pragma('user_version', { simple: true });
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
+      const m = MIGRATIONS[v];
+      if (typeof m === 'function') m(db);
+      else db.exec(m);
       db.pragma(`user_version = ${v + 1}`);
     })();
   }

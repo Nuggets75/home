@@ -95,7 +95,6 @@ export type PageSummary = {
   id: number;
   slug: string;
   title: string;
-  kind: 'mod' | 'group';
   status: 'draft' | 'published';
   summary: string;
   icon: string;
@@ -104,7 +103,6 @@ export type PageSummary = {
   version: string;
   ownerId: number | null;
   ownerName: string;
-  featured: boolean;
   editedAt: number;
   updated: number;
   vaultModId: number | null;
@@ -120,7 +118,7 @@ export type Page = PageSummary & {
   vaultCheckedAt: number | null;
   bodyJson: any;
   bodyHtml: string;
-  members: { id: number; title: string; icon: string; status: string }[];
+  sections: { id: number; title: string; mode: 'auto' | 'picked'; rule: string; inIt: boolean }[];
   createdAt: number;
   publishedAt: number | null;
 };

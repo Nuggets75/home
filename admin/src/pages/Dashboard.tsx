@@ -87,8 +87,6 @@ function PageRow({ p }: { p: PageSummary }) {
       </span>
       <span className="row-meta">
         <span className={`chip ${p.status === 'published' ? 'chip-ok' : 'chip-draft'}`}>{p.status === 'published' ? 'Published' : 'Draft'}</span>
-        {p.kind === 'group' && <span className="chip">Group</span>}
-        {p.featured && <span className="chip">Featured</span>}
       </span>
       <span className="row-owner">{p.ownerName}</span>
       <span className="row-date">{formatWhen(p.editedAt)}</span>
@@ -101,7 +99,6 @@ function PageRow({ p }: { p: PageSummary }) {
 function NewPageDialog({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'vault' | 'blank'>('vault');
   const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<'mod' | 'group'>('mod');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -121,20 +118,16 @@ function NewPageDialog({ onClose }: { onClose: () => void }) {
     <Modal title="New page" onClose={onClose} wide>
       <div className="seg seg-full" role="tablist">
         <button type="button" role="tab" aria-selected={mode === 'vault'} onClick={() => setMode('vault')}>From a vault mod</button>
-        <button type="button" role="tab" aria-selected={mode === 'blank'} onClick={() => setMode('blank')}>Empty page or group</button>
+        <button type="button" role="tab" aria-selected={mode === 'blank'} onClick={() => setMode('blank')}>Empty page</button>
       </div>
       {mode === 'vault' ? (
         <>
           <p className="hint">The page starts with the mod's name, vault description and icon. Version and release date stay in sync with the vault.</p>
-          <VaultPicker pickLabel="Make page" onPick={(m) => !busy && create({ vaultModId: m.id, kind: 'mod' })} />
+          <VaultPicker pickLabel="Make page" onPick={(m) => !busy && create({ vaultModId: m.id })} />
         </>
       ) : (
-        <form className="form" onSubmit={(e) => { e.preventDefault(); create({ title, kind }); }}>
-          <div className="seg" role="radiogroup" aria-label="Page type">
-            <button type="button" role="radio" aria-checked={kind === 'mod'} onClick={() => setKind('mod')}>Mod</button>
-            <button type="button" role="radio" aria-checked={kind === 'group'} onClick={() => setKind('group')}>Group of mods</button>
-          </div>
-          <p className="hint">{kind === 'mod' ? 'One mod. You can link it to the vault later.' : 'A page that presents several mods together, like a mod collection. You pick the mods on the next screen.'}</p>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); create({ title }); }}>
+          <p className="hint">For a mod that isn't in the vault yet. You can link it to the vault later.</p>
           <label className="field">
             <span>Title</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} autoFocus />

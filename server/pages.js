@@ -1,4 +1,4 @@
-// Mod and group pages: queries plus the shape both the public site and the
+// Mod pages and sections: queries plus the shape both the public site and the
 // admin panel work with.
 
 import { db } from './db.js';
@@ -68,12 +68,10 @@ export function view(row) {
     id: row.id,
     slug: row.slug,
     title: row.title,
-    kind: row.kind,
     summary: row.summary,
     tags: row.tags ? row.tags.split(',').map((t) => t.trim()).filter(Boolean) : [],
     credits: row.credits,
     status: row.status,
-    featured: Boolean(row.featured),
     ownerId: row.owner_id,
     ownerName: row.owner_name || 'DP',
     ownerUsername: row.owner_username || '',
@@ -122,17 +120,59 @@ export function listAll() {
   return db.prepare(SELECT).all().map(view).sort((a, b) => b.editedAt - a.editedAt);
 }
 
-export function groupMembers(groupId, publishedOnly = true) {
-  return db.prepare(
-    `${SELECT} JOIN group_items g ON g.page_id = p.id
-     WHERE g.group_id = ? ${publishedOnly ? "AND p.status = 'published'" : ''}
-     ORDER BY g.position, p.title`
-  ).all(groupId).map(view);
+// ---------- sections ----------
+
+export const SECTION_SELECT = 'SELECT * FROM sections';
+
+export function sectionView(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    description: row.description,
+    mode: row.mode,
+    ownerId: row.owner_id,
+    modType: row.mod_type,
+    onHome: Boolean(row.on_home),
+    position: row.position
+  };
 }
 
-export function groupsOf(pageId) {
-  return db.prepare(
-    `${SELECT} JOIN group_items g ON g.group_id = p.id
-     WHERE g.page_id = ? AND p.status = 'published' ORDER BY p.title`
-  ).all(pageId).map(view);
+export function listSections() {
+  return db.prepare(`${SECTION_SELECT} ORDER BY position, id`).all().map(sectionView);
+}
+
+export function getSectionBySlug(slug) {
+  return sectionView(db.prepare(`${SECTION_SELECT} WHERE slug = ?`).get(slug));
+}
+
+/** Does an automatic section's rule match this page? */
+export function autoMatches(section, page) {
+  if (section.mode !== 'auto') return false;
+  if (!section.ownerId && !section.modType) return false;
+  if (section.ownerId && page.ownerId !== section.ownerId) return false;
+  if (section.modType && (page.modType || '').toUpperCase() !== section.modType) return false;
+  return true;
+}
+
+/**
+ * The mods in a section. Automatic: every match, newest first.
+ * Hand-picked: in the order they were picked.
+ * `pages` is the pool to pick from (normally the published pages).
+ */
+export function sectionMembers(section, pages) {
+  if (section.mode === 'auto') return pages.filter((p) => autoMatches(section, p));
+  const order = db.prepare('SELECT page_id, position FROM section_items WHERE section_id = ? ORDER BY position')
+    .all(section.id);
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  return order.map((o) => byId.get(o.page_id)).filter(Boolean);
+}
+
+/** Sections a page shows up in. */
+export function sectionsOf(page, sections = listSections()) {
+  const picked = new Set(
+    db.prepare('SELECT section_id FROM section_items WHERE page_id = ?').all(page.id).map((r) => r.section_id)
+  );
+  return sections.filter((s) => (s.mode === 'picked' ? picked.has(s.id) : autoMatches(s, page)));
 }

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { db, UPLOAD_DIR } from './db.js';
 import { loadUser, ensureSetupLink, pruneExpired } from './auth.js';
 import { api } from './api.js';
-import { listPublished, getPageBySlug, redirectFor, groupMembers, groupsOf } from './pages.js';
+import { listPublished, getPageBySlug, redirectFor, listSections, getSectionBySlug, sectionMembers, sectionsOf } from './pages.js';
 import { homePage, modsIndex, modPage, notFound } from './views.js';
 import { startVaultRefresh } from './vault.js';
 import { cleanTmp } from './uploads.js';
@@ -95,19 +95,33 @@ const send = (res, page, status = 200) => {
 app.get('/', (req, res) => {
   const links = db.prepare('SELECT * FROM links WHERE hidden = 0 ORDER BY position, id').all();
   const all = listPublished();
-  const featured = all.filter((p) => p.featured);
-  const rest = all.filter((p) => !p.featured);
-  const mods = [...featured, ...rest].slice(0, 10);
-  send(res, homePage(req, { links, mods, total: all.length }));
+  // One row per section shown on the home page. With one row it can be two
+  // card rows long; with several, each gets one so the page stays short.
+  const homeSections = listSections().filter((s) => s.onHome);
+  const perRow = homeSections.length > 1 ? 5 : 10;
+  const rows = homeSections
+    .map((section) => {
+      const members = sectionMembers(section, all);
+      return { section, mods: members.slice(0, perRow), count: members.length };
+    })
+    .filter((r) => r.count > 0);
+  send(res, homePage(req, { links, rows, latest: all.slice(0, 10), total: all.length }));
 });
 
 app.get('/mods', (req, res) => {
-  send(res, modsIndex(req, { pages: listPublished() }));
+  send(res, modsIndex(req, { pages: listPublished(), sections: listSections(), active: null }));
+});
+
+app.get('/mods/:section', (req, res) => {
+  const section = getSectionBySlug(req.params.section.toLowerCase());
+  if (!section) return send(res, notFound(req), 404);
+  const sections = listSections();
+  send(res, modsIndex(req, { pages: sectionMembers(section, listPublished()), sections, active: section }));
 });
 
 app.get('/sitemap.xml', (req, res) => {
   const base = app.locals.publicUrl(req);
-  const urls = ['/', '/mods', ...listPublished().map((p) => `/${p.slug}`)];
+  const urls = ['/', '/mods', ...listSections().map((s) => `/mods/${s.slug}`), ...listPublished().map((p) => `/${p.slug}`)];
   res.type('application/xml').send(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((u) => `  <url><loc>${base}${u}</loc></url>`).join('\n')}\n</urlset>\n`
@@ -126,13 +140,11 @@ app.get('/:slug', (req, res) => {
   }
   const isDraft = page.status !== 'published';
   if (isDraft && !req.user) return send(res, notFound(req), 404);
-  const members = page.kind === 'group' ? groupMembers(page.id) : [];
-  const groups = groupsOf(page.id);
-  const shownIds = new Set([page.id, ...members.map((m) => m.id), ...groups.map((g) => g.id)]);
+  const listedIn = isDraft ? [] : sectionsOf(page);
   const more = page.ownerId
-    ? listPublished().filter((p) => p.ownerId === page.ownerId && !shownIds.has(p.id)).slice(0, 5)
+    ? listPublished().filter((p) => p.ownerId === page.ownerId && p.id !== page.id).slice(0, 5)
     : [];
-  send(res, modPage(req, { page, members, groups, more, isDraft }));
+  send(res, modPage(req, { page, listedIn, more, isDraft }));
 });
 
 app.use((req, res) => send(res, notFound(req), 404));

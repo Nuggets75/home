@@ -12,7 +12,10 @@ import {
   loginBlocked, loginFailed, loginSucceeded
 } from './auth.js';
 import { cleanBody } from './sanitize.js';
-import { getPage, listAll, groupMembers, slugProblem, freeSlug, slugify } from './pages.js';
+import {
+  getPage, listAll, listPublished, slugProblem, freeSlug, slugify, SLUG_RE,
+  listSections, sectionMembers, autoMatches
+} from './pages.js';
 import { receive, storeUpload, uploadLimits } from './uploads.js';
 import { searchVault, refreshVault, vaultStatus, fetchVaultMods } from './vault.js';
 import { iconKeys } from './icons.js';
@@ -169,9 +172,9 @@ const canEdit = (user, page) => user.role === 'admin' || page.ownerId === user.i
 
 function adminPageShape(p, user) {
   return {
-    id: p.id, slug: p.slug, title: p.title, kind: p.kind, status: p.status,
+    id: p.id, slug: p.slug, title: p.title, status: p.status,
     summary: p.summary, icon: p.icon, ownIcon: p.ownIcon, modType: p.modType, version: p.version,
-    ownerId: p.ownerId, ownerName: p.ownerName, featured: p.featured,
+    ownerId: p.ownerId, ownerName: p.ownerName,
     editedAt: p.editedAt, updated: p.updated, vaultModId: p.vaultModId,
     canEdit: canEdit(user, p)
   };
@@ -195,7 +198,7 @@ function fullPage(p, user) {
     vaultCheckedAt: p.vaultCheckedAt,
     bodyJson: p.bodyJson ? JSON.parse(p.bodyJson) : null,
     bodyHtml: p.bodyHtml,
-    members: p.kind === 'group' ? groupMembers(p.id, false).map((m) => ({ id: m.id, title: m.title, icon: m.icon, status: m.status })) : [],
+    sections: pageSections(p),
     createdAt: p.createdAt,
     publishedAt: p.publishedAt
   };
@@ -216,7 +219,6 @@ api.get('/pages/:id', requireUser, (req, res) => {
 api.post('/pages', requireUser, wrap(async (req, res) => {
   const b = req.body || {};
   let title = str(b.title, 120, 'Title');
-  const kind = b.kind === 'group' ? 'group' : 'mod';
   let summary = '';
   let modType = '';
   let vaultId = null;
@@ -248,10 +250,10 @@ api.post('/pages', requireUser, wrap(async (req, res) => {
   if (problem) fail(400, problem);
   const t = now();
   const info = db.prepare(
-    `INSERT INTO pages (slug, title, kind, summary, body_html, mod_type, vault_mod_id, vault_json, vault_checked_at,
+    `INSERT INTO pages (slug, title, summary, body_html, mod_type, vault_mod_id, vault_json, vault_checked_at,
                         owner_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(slug, title, kind, summary, bodyHtml, modType, vaultId, vaultJson, vaultJson ? t : null, req.user.id, t, t);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(slug, title, summary, bodyHtml, modType, vaultId, vaultJson, vaultJson ? t : null, req.user.id, t, t);
   res.status(201).json({ page: fullPage(getPage(info.lastInsertRowid), req.user) });
 }));
 
@@ -270,7 +272,6 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
   const problem = slugProblem(slug, page.id);
   if (problem) fail(400, problem);
 
-  const kind = b.kind === 'group' ? 'group' : 'mod';
   const status = b.status === 'published' ? 'published' : 'draft';
   const summary = str(b.summary, 300, 'Short description');
   const credits = str(b.credits, 200, 'Credits');
@@ -292,7 +293,6 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
   if (vaultId != null && !(Number.isInteger(vaultId) && vaultId > 0)) fail(400, 'Invalid vault mod.');
   const vaultChanged = vaultId !== (page.vaultModId ?? null);
 
-  const featured = isAdmin ? (b.featured ? 1 : 0) : (page.featured ? 1 : 0);
   let ownerId = page.ownerId;
   if (isAdmin && b.ownerId != null && Number(b.ownerId) !== page.ownerId) {
     const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(b.ownerId));
@@ -300,13 +300,11 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
     ownerId = u.id;
   }
 
-  let members = null;
-  if (kind === 'group' && Array.isArray(b.members)) {
-    members = [...new Set(b.members.map(Number))].filter((id) => Number.isInteger(id) && id !== page.id);
-    const found = members.length
-      ? db.prepare(`SELECT id FROM pages WHERE id IN (${members.map(() => '?').join(',')})`).all(...members).map((r) => r.id)
-      : [];
-    members = members.filter((id) => found.includes(id));
+  // Hand-picked sections this page should be in (automatic ones decide by themselves).
+  let pickedSections = null;
+  if (Array.isArray(b.sections)) {
+    const valid = new Set(db.prepare("SELECT id FROM sections WHERE mode = 'picked'").all().map((r) => r.id));
+    pickedSections = new Set(b.sections.map(Number).filter((id) => valid.has(id)));
   }
 
   const t = now();
@@ -316,20 +314,25 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
       db.prepare('INSERT OR REPLACE INTO slug_history (slug, page_id) VALUES (?, ?)').run(page.slug, page.id);
     }
     db.prepare(
-      `UPDATE pages SET slug = ?, title = ?, kind = ?, status = ?, summary = ?, credits = ?, version_label = ?,
+      `UPDATE pages SET slug = ?, title = ?, status = ?, summary = ?, credits = ?, version_label = ?,
               mod_type = ?, tags = ?, icon = ?, body_html = ?, body_json = ?, vault_mod_id = ?,
               vault_json = CASE WHEN ? THEN NULL ELSE vault_json END,
-              featured = ?, owner_id = ?, updated_at = ?,
+              owner_id = ?, updated_at = ?,
               published_at = CASE WHEN ? = 'published' AND published_at IS NULL THEN ? ELSE published_at END
        WHERE id = ?`
-    ).run(slug, title, kind, status, summary, credits, versionLabel, modType, tags, icon, bodyHtml, bodyJson,
-      vaultId, vaultChanged ? 1 : 0, featured, ownerId, t, status, t, page.id);
-    if (kind === 'group' && members) {
-      db.prepare('DELETE FROM group_items WHERE group_id = ?').run(page.id);
-      const ins = db.prepare('INSERT INTO group_items (group_id, page_id, position) VALUES (?, ?, ?)');
-      members.forEach((id, i) => ins.run(page.id, id, i));
+    ).run(slug, title, status, summary, credits, versionLabel, modType, tags, icon, bodyHtml, bodyJson,
+      vaultId, vaultChanged ? 1 : 0, ownerId, t, status, t, page.id);
+    if (pickedSections) {
+      const current = new Set(db.prepare('SELECT section_id FROM section_items WHERE page_id = ?').all(page.id).map((r) => r.section_id));
+      for (const id of current) {
+        if (!pickedSections.has(id)) db.prepare('DELETE FROM section_items WHERE section_id = ? AND page_id = ?').run(id, page.id);
+      }
+      for (const id of pickedSections) {
+        if (current.has(id)) continue;
+        const next = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM section_items WHERE section_id = ?').get(id).n;
+        db.prepare('INSERT INTO section_items (section_id, page_id, position) VALUES (?, ?, ?)').run(id, page.id, next);
+      }
     }
-    if (kind === 'mod') db.prepare('DELETE FROM group_items WHERE group_id = ?').run(page.id);
   })();
 
   let vaultError = null;
@@ -361,6 +364,131 @@ api.get('/slug-check', requireUser, (req, res) => {
   const id = req.query.id ? Number(req.query.id) : null;
   const problem = slugProblem(slug, id);
   res.json({ ok: !problem, problem, suggestion: problem ? freeSlug(slugify(slug) || 'mod', id) : null });
+});
+
+// ---------- sections ----------
+
+/** Every section, and whether this page is in it, for the page editor. */
+function pageSections(p) {
+  const picked = new Set(db.prepare('SELECT section_id FROM section_items WHERE page_id = ?').all(p.id).map((r) => r.section_id));
+  return listSections().map((s) => ({
+    id: s.id,
+    title: s.title,
+    mode: s.mode,
+    rule: ruleText(s),
+    inIt: s.mode === 'picked' ? picked.has(s.id) : autoMatches(s, p)
+  }));
+}
+
+const userName = (id) => db.prepare('SELECT display_name FROM users WHERE id = ?').get(id)?.display_name || 'a removed account';
+
+function ruleText(s) {
+  if (s.mode === 'picked') return 'Hand-picked';
+  const type = s.modType === 'UI' ? 'UI mods' : s.modType === 'SIM' ? 'Sim mods' : 'Mods';
+  return s.ownerId ? `${type} made by ${userName(s.ownerId)}` : s.modType ? `All ${type.toLowerCase()}` : 'Nothing yet: pick a person or a type';
+}
+
+function sectionShape(s, published) {
+  const members = sectionMembers(s, published);
+  return {
+    ...s,
+    rule: ruleText(s),
+    count: members.length,
+    preview: members.slice(0, 6).map((m) => ({ id: m.id, title: m.title, icon: m.icon }))
+  };
+}
+
+api.get('/sections', requireUser, (_req, res) => {
+  const published = listPublished();
+  res.json({ sections: listSections().map((s) => sectionShape(s, published)) });
+});
+
+api.get('/sections/:id', requireAdmin, (req, res) => {
+  const s = listSections().find((x) => x.id === Number(req.params.id));
+  if (!s) fail(404, 'This section does not exist.');
+  const all = listAll();
+  const picked = s.mode === 'picked' ? sectionMembers(s, all).map((m) => ({ id: m.id, title: m.title, icon: m.icon, status: m.status, ownerName: m.ownerName })) : [];
+  res.json({ section: { ...sectionShape(s, listPublished()), picked } });
+});
+
+function readSection(b, id = null) {
+  const title = str(b.title, 60, 'Name');
+  if (!title) fail(400, 'Give the section a name.');
+  const slug = String(b.slug || slugify(title)).trim();
+  if (!SLUG_RE.test(slug) || slug.length < 2 || slug.length > 60) fail(400, 'Use lowercase letters, digits and single dashes for the address.');
+  const taken = db.prepare('SELECT id, title FROM sections WHERE slug = ?').get(slug);
+  if (taken && taken.id !== id) fail(400, `The section "${taken.title}" already uses /mods/${slug}.`);
+  const mode = b.mode === 'picked' ? 'picked' : 'auto';
+  let ownerId = null;
+  if (mode === 'auto' && b.ownerId) {
+    const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(b.ownerId));
+    if (!u) fail(400, 'That account does not exist.');
+    ownerId = u.id;
+  }
+  const modType = mode === 'auto' && ['UI', 'SIM'].includes(b.modType) ? b.modType : '';
+  if (mode === 'auto' && !ownerId && !modType) fail(400, 'Pick who made the mods, a type, or both.');
+  return {
+    slug, title, mode, ownerId, modType,
+    description: str(b.description, 200, 'Description'),
+    onHome: b.onHome === false ? 0 : 1
+  };
+}
+
+function savePicked(sectionId, ids) {
+  if (!Array.isArray(ids)) return;
+  const valid = new Set(db.prepare('SELECT id FROM pages').all().map((r) => r.id));
+  const clean = [...new Set(ids.map(Number))].filter((id) => valid.has(id));
+  db.prepare('DELETE FROM section_items WHERE section_id = ?').run(sectionId);
+  const ins = db.prepare('INSERT INTO section_items (section_id, page_id, position) VALUES (?, ?, ?)');
+  clean.forEach((id, i) => ins.run(sectionId, id, i));
+}
+
+api.post('/sections', requireAdmin, (req, res) => {
+  const v = readSection(req.body || {});
+  const t = now();
+  const pos = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM sections').get().n;
+  const id = db.transaction(() => {
+    const info = db.prepare(
+      `INSERT INTO sections (slug, title, description, mode, owner_id, mod_type, on_home, position, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(v.slug, v.title, v.description, v.mode, v.ownerId, v.modType, v.onHome, pos, t, t);
+    if (v.mode === 'picked') savePicked(info.lastInsertRowid, req.body?.picked);
+    return info.lastInsertRowid;
+  })();
+  res.status(201).json({ id });
+});
+
+api.put('/sections/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.prepare('SELECT 1 FROM sections WHERE id = ?').get(id)) fail(404, 'This section does not exist.');
+  const v = readSection(req.body || {}, id);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE sections SET slug = ?, title = ?, description = ?, mode = ?, owner_id = ?, mod_type = ?, on_home = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(v.slug, v.title, v.description, v.mode, v.ownerId, v.modType, v.onHome, now(), id);
+    if (v.mode === 'picked') savePicked(id, req.body?.picked);
+    else db.prepare('DELETE FROM section_items WHERE section_id = ?').run(id);
+  })();
+  res.json({ ok: true });
+});
+
+api.post('/sections/order', requireAdmin, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : fail(400, 'Missing order.');
+  const upd = db.prepare('UPDATE sections SET position = ? WHERE id = ?');
+  db.transaction(() => ids.forEach((id, i) => upd.run(i, id)))();
+  res.json({ ok: true });
+});
+
+api.patch('/sections/:id', requireAdmin, (req, res) => {
+  if (typeof req.body?.onHome !== 'boolean') fail(400, 'Nothing to change.');
+  db.prepare('UPDATE sections SET on_home = ? WHERE id = ?').run(req.body.onHome ? 1 : 0, Number(req.params.id));
+  res.json({ ok: true });
+});
+
+api.delete('/sections/:id', requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM sections WHERE id = ?').run(Number(req.params.id));
+  res.json({ ok: true });
 });
 
 // ---------- vault ----------

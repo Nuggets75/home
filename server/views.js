@@ -59,7 +59,7 @@ export function modIcon(page, cls = 'mod-icon') {
   return html`<span class="${cls} mod-icon-blank" aria-hidden="true">${initials(page.title)}</span>`;
 }
 
-const typeLabel = (p) => (p.kind === 'group' ? 'Mod group' : p.modType === 'Sim' ? 'Sim mod' : p.modType === 'UI' ? 'UI mod' : 'Mod');
+const typeLabel = (p) => (p.modType === 'Sim' ? 'Sim mod' : p.modType === 'UI' ? 'UI mod' : 'Mod');
 
 // ---------- layout ----------
 
@@ -120,7 +120,7 @@ ${fmt(body)}
 function modCard(p, { showOwner = true } = {}) {
   const recent = isRecent(p.releasedAt || p.updated);
   return html`
-  <li class="card" data-type="${p.kind === 'group' ? 'group' : (p.modType || 'other').toLowerCase()}" data-owner="${p.ownerUsername}" data-search="${`${p.title} ${p.summary} ${p.ownerName} ${p.tags.join(' ')}`.toLowerCase()}">
+  <li class="card" data-search="${`${p.title} ${p.summary} ${p.ownerName} ${p.tags.join(' ')}`.toLowerCase()}">
     <a href="/${p.slug}">
       ${modIcon(p)}
       <span class="card-text">
@@ -159,7 +159,7 @@ function toolTile(link) {
 
 // ---------- pages ----------
 
-export function homePage(req, { links, mods, total }) {
+export function homePage(req, { links, rows, latest, total }) {
   const main = links.filter((l) => !l.minor);
   const minor = links.filter((l) => l.minor);
   const tagline = getSetting('tagline');
@@ -192,60 +192,67 @@ export function homePage(req, { links, mods, total }) {
     </div>` : ''}
   </section>
 
+  ${rows.length
+    ? rows.map((r, i) => html`
+  <section class="section" aria-labelledby="sec-${i}">
+    <div class="section-head">
+      <h2 id="sec-${i}">${r.section.title}</h2>
+      ${r.count > r.mods.length ? html`<a class="more" href="/mods/${r.section.slug}">All ${r.count}</a>` : ''}
+    </div>
+    ${r.section.description ? html`<p class="section-desc">${r.section.description}</p>` : ''}
+    ${modGrid(r.mods)}
+  </section>`)
+    : html`
   <section class="section" aria-labelledby="mods-h">
     <div class="section-head">
       <h2 id="mods-h">Mods</h2>
-      ${total ? html`<a class="more" href="/mods">All ${total} mods</a>` : ''}
+      ${total > latest.length ? html`<a class="more" href="/mods">All ${total} mods</a>` : ''}
     </div>
-    ${mods.length
-      ? modGrid(mods)
-      : html`<p class="empty">The first mod pages are on their way.</p>`}
-  </section>`;
+    ${latest.length ? modGrid(latest) : html`<p class="empty">The first mod pages are on their way.</p>`}
+  </section>`}
+  ${rows.length && total ? html`
+  <section class="section all-mods-link"><a class="btn" href="/mods">Browse all ${total} mods</a></section>` : ''}`;
   return layout(req, { body, active: 'home', path: '/' });
 }
 
-export function modsIndex(req, { pages }) {
-  const owners = [...new Map(pages.filter((p) => p.ownerUsername).map((p) => [p.ownerUsername, p.ownerName])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1]));
-  const counts = {
-    ui: pages.filter((p) => p.kind === 'mod' && p.modType === 'UI').length,
-    sim: pages.filter((p) => p.kind === 'mod' && p.modType === 'Sim').length,
-    group: pages.filter((p) => p.kind === 'group').length
-  };
+export function modsIndex(req, { pages, sections, active }) {
+  const title = active ? active.title : 'Mods';
+  const lede = active
+    ? active.description || ''
+    : 'Mods made by DP members. Install them from the mod vault in the FAF client.';
+  const chip = (href, label, on) => html`<a class="chip-link" href="${href}"${on ? raw(' aria-current="page"') : ''}>${label}</a>`;
   const body = html`
   <section class="section index-head">
-    <h1>Mods</h1>
-    <p class="lede">Mods made by DP members. Install them from the mod vault in the FAF client.</p>
-    ${pages.length ? html`
+    ${active ? html`<nav class="crumbs" aria-label="Breadcrumb"><a href="/mods">All mods</a></nav>` : ''}
+    <h1>${title}</h1>
+    ${lede ? html`<p class="lede">${lede}</p>` : ''}
+    ${sections.length ? html`
+    <nav class="chips" aria-label="Sections">
+      ${chip('/mods', 'All', !active)}
+      ${sections.map((s) => chip(`/mods/${s.slug}`, s.title, active && active.id === s.id))}
+    </nav>` : ''}
+    ${pages.length > 6 ? html`
     <form class="filters" role="search" data-filters>
       <label class="search">
-        <span class="sr">Search mods</span>
-        <input type="search" name="q" placeholder="Search mods" autocomplete="off">
+        <span class="sr">Search these mods</span>
+        <input type="search" name="q" placeholder="Search ${active ? 'this section' : 'mods'}" autocomplete="off">
       </label>
-      <div class="seg" role="radiogroup" aria-label="Show">
-        <label><input type="radio" name="type" value="" checked><span>All</span></label>
-        ${counts.ui ? html`<label><input type="radio" name="type" value="ui"><span>UI mods</span></label>` : ''}
-        ${counts.sim ? html`<label><input type="radio" name="type" value="sim"><span>Sim mods</span></label>` : ''}
-        ${counts.group ? html`<label><input type="radio" name="type" value="group"><span>Groups</span></label>` : ''}
-      </div>
-      ${owners.length > 1 ? html`
-      <label class="select">
-        <span class="sr">Made by</span>
-        <select name="owner">
-          <option value="">Everyone</option>
-          ${owners.map(([u, n]) => html`<option value="${u}">${n}</option>`)}
-        </select>
-      </label>` : ''}
     </form>` : ''}
   </section>
   <section class="section section-tight">
-    ${pages.length ? modGrid(pages) : html`<p class="empty">No mod pages yet.</p>`}
-    <p class="empty" data-no-results hidden>No mods match. Try another word or show all types.</p>
+    ${pages.length ? modGrid(pages) : html`<p class="empty">${active ? 'No mods in this section yet.' : 'No mod pages yet.'}</p>`}
+    <p class="empty" data-no-results hidden>No mods match. Try another word.</p>
   </section>`;
-  return layout(req, { title: 'Mods', description: 'Mods made by DP clan members for Forged Alliance Forever.', body, active: 'mods', path: '/mods' });
+  return layout(req, {
+    title,
+    description: active ? active.description || `${title}: mods by the DP clan for Forged Alliance Forever.` : 'Mods made by DP clan members for Forged Alliance Forever.',
+    body,
+    active: 'mods',
+    path: active ? `/mods/${active.slug}` : '/mods'
+  });
 }
 
-export function modPage(req, { page, members, groups, more, isDraft }) {
+export function modPage(req, { page, listedIn, more, isDraft }) {
   const v = page.vault;
   const releasedText = page.releasedAt ? formatDate(page.releasedAt) : formatDate(page.editedAt);
   const vaultName = v?.name || '';
@@ -265,7 +272,6 @@ export function modPage(req, { page, members, groups, more, isDraft }) {
       <dl class="facts">
         <div><dt>Type</dt><dd>${typeLabel(page)}</dd></div>
         ${page.version ? html`<div><dt>Version</dt><dd>${page.version.replace(/^v/i, '')}</dd></div>` : ''}
-        ${page.kind === 'group' ? html`<div><dt>Mods</dt><dd>${members.length}</dd></div>` : ''}
         <div><dt>${page.releasedAt ? 'Released' : 'Updated'}</dt><dd class="${isRecent(page.releasedAt || page.editedAt) ? 'fresh' : ''}">${releasedText}</dd></div>
       </dl>
       <div class="actions">
@@ -275,21 +281,10 @@ export function modPage(req, { page, members, groups, more, isDraft }) {
       </div>
       ${vaultName ? html`<p class="vault-hint">In the FAF client, open the mod vault and search for <strong>${vaultName}</strong>.</p>` : ''}
       ${page.tags.length ? html`<ul class="tags" role="list" aria-label="Tags">${page.tags.map((t) => html`<li>${t}</li>`)}</ul>` : ''}
+      ${listedIn.length ? html`<p class="listed-in">Listed in ${listedIn.map((sec) => html`<a class="chip-link" href="/mods/${sec.slug}">${sec.title}</a>`)}</p>` : ''}
     </header>
 
     ${page.bodyHtml ? html`<div class="prose">${raw(renderBody(page.bodyHtml))}</div>` : ''}
-
-    ${page.kind === 'group' && members.length ? html`
-    <section class="related" aria-labelledby="members-h">
-      <h2 id="members-h">Mods in this group</h2>
-      ${modGrid(members)}
-    </section>` : ''}
-
-    ${groups.length ? html`
-    <section class="related" aria-labelledby="groups-h">
-      <h2 id="groups-h">Part of</h2>
-      ${modGrid(groups)}
-    </section>` : ''}
 
     ${more.length ? html`
     <section class="related" aria-labelledby="more-h">
