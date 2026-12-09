@@ -72,20 +72,30 @@ function normalize(doc) {
   });
 }
 
-/** Search the vault by mod name, author or uploader. */
-export async function searchVault(term) {
+const SEARCH_PAGE = 50;
+
+/**
+ * Search the vault by mod name, author or uploader, newest first.
+ * `exclude`: vault mod ids to leave out (mods that already have a page).
+ * Returns one page of results and whether there are more.
+ */
+export async function searchVault(term, { exclude = [], page = 1 } = {}) {
   const t = rsqlSafe(term);
-  if (t.length < 2) return [];
+  if (t.length < 2) return { mods: [], more: false };
   const words = t.split(/\s+/).filter(Boolean).slice(0, 6);
   const nameClauses = words.map((w) => `displayName=="*${w}*"`).join(';');
-  const filter = `latestVersion.hidden=="false";((${nameClauses}),author=="*${t}*",uploader.login=="*${t}*")`;
+  let filter = `latestVersion.hidden=="false";((${nameClauses}),author=="*${t}*",uploader.login=="*${t}*")`;
+  const ids = [...new Set(exclude.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (ids.length) filter += `;id=out=(${ids.join(',')})`;
   const q = new URLSearchParams({
     filter,
     include: INCLUDE,
     sort: '-latestVersion.updateTime',
-    'page[size]': '20'
+    'page[size]': String(SEARCH_PAGE),
+    'page[number]': String(Math.max(1, Math.floor(page) || 1))
   });
-  return normalize(await getJson(`mod?${q}`));
+  const mods = normalize(await getJson(`mod?${q}`));
+  return { mods, more: mods.length === SEARCH_PAGE };
 }
 
 export async function fetchVaultMods(ids) {

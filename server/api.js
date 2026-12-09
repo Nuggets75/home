@@ -493,14 +493,15 @@ api.delete('/sections/:id', requireAdmin, (req, res) => {
 
 // ---------- vault ----------
 
+// Mods that already have a page are left out, so the results only show
+// what's still missing on the site.
 api.get('/vault/search', requireUser, wrap(async (req, res) => {
   const q = String(req.query.q || '').slice(0, 80);
+  const page = Number(req.query.page) || 1;
+  const linked = db.prepare('SELECT DISTINCT vault_mod_id AS v FROM pages WHERE vault_mod_id IS NOT NULL').all().map((r) => r.v);
   try {
-    const mods = await searchVault(q);
-    const linked = new Map(
-      db.prepare('SELECT vault_mod_id AS v, slug, title FROM pages WHERE vault_mod_id IS NOT NULL').all().map((r) => [r.v, r])
-    );
-    res.json({ mods: mods.map((m) => ({ ...m, usedBy: linked.get(m.id) || null })) });
+    const { mods, more } = await searchVault(q, { exclude: linked, page });
+    res.json({ mods, more, hiddenCount: linked.length });
   } catch (err) {
     fail(502, `The vault could not be reached: ${err.message}`);
   }

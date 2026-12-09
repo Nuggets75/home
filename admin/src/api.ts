@@ -88,7 +88,6 @@ export type VaultMod = {
   thumbnail: string;
   updated: string | null;
   hidden: boolean;
-  usedBy?: { slug: string; title: string } | null;
 };
 
 export type PageSummary = {

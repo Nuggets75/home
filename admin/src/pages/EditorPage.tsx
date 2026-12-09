@@ -319,7 +319,6 @@ function EditorForm({ initial }: { initial: Page }) {
         <Modal title="Link a vault mod" onClose={() => setDialog(null)} wide>
           <VaultPicker
             pickLabel="Link"
-            currentPageSlug={page.slug}
             onPick={(m) => {
               set('vaultModId', m.id);
               setPendingVaultMod(m);
