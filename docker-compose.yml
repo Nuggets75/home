@@ -20,13 +20,20 @@ services:
     volumes:
       # Database and uploaded images/videos. Back this up.
       - dp-home-data:/data
-      # Test-version files of the mod pages. To keep them on another drive,
-      # replace this line with a folder there, e.g.
-      #   - /mnt/bigdisk/dp-home-files:/files
-      # and give that folder to the container's user once:
-      #   sudo chown -R 1000:1000 /mnt/bigdisk/dp-home-files
-      - dp-home-files:/files
+      # Test-version files of the mod pages, on the USB drive (see volumes below).
+      - type: volume
+        source: dp-home-testfiles
+        target: /files
+        volume:
+          nocopy: true
 
 volumes:
   dp-home-data:
-  dp-home-files:
+  # NFS share of /mnt/usbdrive/dp-home-files on the Proxmox host. The folder
+  # must exist, belong to 1000:1000 and be in the host's /etc/exports.
+  dp-home-testfiles:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=192.168.2.171,nfsvers=4,soft,rw
+      device: ":/mnt/usbdrive/dp-home-files"

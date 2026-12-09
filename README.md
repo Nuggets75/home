@@ -15,9 +15,18 @@ The DP clan's main site at **home.doodlepros.com**:
 2. In Nginx Proxy Manager: proxy host `home.doodlepros.com` to `http://<docker VM IP>:8091`, Let's Encrypt certificate, Force SSL, **Cache Assets off**.
 3. Start it, open the container's **Logs**, and follow the one-time setup link printed there to create your admin account. The link is printed on every start until it's used.
 
-**Updating** after a push: rebuild the stack without cache, then restart it. The database and uploads live in the `dp-home-data` volume, test-version files in `dp-home-files`; both survive rebuilds. Back up `dp-home-data`.
+**Updating** after a push: rebuild the stack without cache, then restart it. The database and uploads live in the `dp-home-data` volume and survive rebuilds. Back it up.
 
-**Test files on another drive:** in `docker-compose.yml`, replace `dp-home-files:/files` with a folder on that drive (e.g. `/mnt/bigdisk/dp-home-files:/files`), run `sudo chown -R 1000:1000` on that folder, and copy the old volume's files over (`docker volume inspect dp-home-files` shows where they are).
+**Test-version files** are stored on the USB drive of the Proxmox host (192.168.2.171), shared over NFS and mounted by Docker as the `dp-home-testfiles` volume. One-time setup on the host:
+
+```bash
+mkdir -p /mnt/usbdrive/dp-home-files
+chown 1000:1000 /mnt/usbdrive/dp-home-files
+echo '/mnt/usbdrive/dp-home-files <docker-vm-ip>(rw,sync,no_subtree_check)' >> /etc/exports
+exportfs -ra
+```
+
+If the share can't be reached when the stack starts, the container doesn't start. That's on purpose: files never end up on the VM's own disk by mistake.
 
 **Big video uploads:** videos can be up to 500 MB. If an upload fails with "larger than the server or proxy allows", add `client_max_body_size 600m;` in the proxy host's Advanced tab in Nginx Proxy Manager.
 
