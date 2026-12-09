@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, uploadFile, type Page, type VaultMod } from '../api';
-import { copyText, formatDate, formatWhen, Icon, Link, Modal, navigate, setNavigationBlocker, useSession, useToast } from '../lib';
+import { copyText, formatDate, formatWhen, Icon, Link, Modal, navigate, setNavigationBlocker, useToast } from '../lib';
 import { RichEditor } from '../editor/RichEditor';
 import { VaultPicker } from '../components/VaultPicker';
 
@@ -40,7 +40,6 @@ export function EditorPage({ id }: { id: number }) {
 }
 
 function EditorForm({ initial }: { initial: Page }) {
-  const { user } = useSession();
   const toast = useToast();
   const [page, setPage] = useState(initial);
   const [form, setForm] = useState<Form>(() => toForm(initial));
@@ -49,7 +48,6 @@ function EditorForm({ initial }: { initial: Page }) {
   const [slugIssue, setSlugIssue] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | 'vault' | 'delete'>(null);
   const [users, setUsers] = useState<{ id: number; displayName: string }[]>([]);
-  const isAdmin = user!.role === 'admin';
   const origin = location.origin;
 
   const editSeq = useRef(0);
@@ -60,8 +58,8 @@ function EditorForm({ initial }: { initial: Page }) {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) api.get<{ users: { id: number; displayName: string }[] }>('/users').then((r) => setUsers(r.users)).catch(() => {});
-  }, [isAdmin]);
+    api.get<{ users: { id: number; displayName: string }[] }>('/users').then((r) => setUsers(r.users)).catch(() => {});
+  }, []);
 
   // Warn before leaving with unsaved changes.
   const dirtyRef = useRef(dirty);
@@ -297,18 +295,16 @@ function EditorForm({ initial }: { initial: Page }) {
           </label>
         </section>
 
-        {isAdmin && (
-          <section className="panel">
-            <h3>Admin</h3>
-            <label className="field">
-              <span>Owner</span>
-              <select value={form.ownerId ?? ''} onChange={(e) => set('ownerId', Number(e.target.value))}>
-                {users.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}
-              </select>
-              <small>The owner is shown as the author and can edit the page.</small>
-            </label>
-          </section>
-        )}
+        <section className="panel">
+          <h3>Author</h3>
+          <label className="field">
+            <span className="sr">Author</span>
+            <select value={form.ownerId ?? ''} onChange={(e) => set('ownerId', Number(e.target.value))}>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}
+            </select>
+            <small>Shown as "by …" on the page, and decides which "Made by" section it's in.</small>
+          </label>
+        </section>
 
         <section className="panel panel-danger">
           <button type="button" className="btn btn-small btn-danger" onClick={() => setDialog('delete')}><Icon name="trash" size={15} /> Delete page</button>

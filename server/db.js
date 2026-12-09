@@ -166,8 +166,7 @@ const MIGRATIONS = [
     `);
   },
 
-  // 3: who made a section. Editors can change the sections they made;
-  // sections from before this (made by an admin) stay admin-only.
+  // 3: who made a section, shown in the Sections list.
   `ALTER TABLE sections ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;`
 ];
 

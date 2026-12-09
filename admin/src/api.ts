@@ -105,7 +105,6 @@ export type PageSummary = {
   editedAt: number;
   updated: number;
   vaultModId: number | null;
-  canEdit: boolean;
 };
 
 export type Page = PageSummary & {

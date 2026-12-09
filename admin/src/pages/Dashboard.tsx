@@ -38,7 +38,7 @@ export function Dashboard() {
         <div className="seg" role="tablist">
           <button type="button" role="tab" aria-selected={scope === 'mine'} onClick={() => setScope('mine')}>Mine ({mineCount})</button>
           <button type="button" role="tab" aria-selected={scope === 'all'} onClick={() => setScope('all')}>
-            {user!.role === 'admin' ? `Everyone (${pages?.length ?? 0})` : 'Everyone'}
+            Everyone ({pages?.length ?? 0})
           </button>
         </div>
         <span className="input-icon grow">
@@ -92,8 +92,7 @@ function PageRow({ p }: { p: PageSummary }) {
       <span className="row-date">{formatWhen(p.editedAt)}</span>
     </>
   );
-  if (p.canEdit) return <Link to={`/admin/pages/${p.id}`} className="row">{inner}</Link>;
-  return <a href={`/${p.slug}`} target="_blank" rel="noopener" className="row row-readonly" title="Opens the public page. Only its owner or an admin can edit it.">{inner}</a>;
+  return <Link to={`/admin/pages/${p.id}`} className="row">{inner}</Link>;
 }
 
 function NewPageDialog({ onClose }: { onClose: () => void }) {

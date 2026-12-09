@@ -1,7 +1,7 @@
 // JSON API for the admin panel. Everything under /api.
 //
-// Roles: an editor manages their own pages; an admin manages every page,
-// the home page tiles, and accounts.
+// Roles: editors can do everything (every page, sections, the home page)
+// except accounts; only admins manage accounts and invites.
 
 import express from 'express';
 import { db, now, getSetting, setSetting } from './db.js';
@@ -168,7 +168,6 @@ api.post('/me/password', requireUser, (req, res) => {
 
 // ---------- pages ----------
 
-const canEdit = (user, page) => user.role === 'admin' || page.ownerId === user.id;
 
 function adminPageShape(p, user) {
   return {
@@ -176,13 +175,12 @@ function adminPageShape(p, user) {
     summary: p.summary, icon: p.icon, ownIcon: p.ownIcon, modType: p.modType, version: p.version,
     ownerId: p.ownerId, ownerName: p.ownerName,
     editedAt: p.editedAt, updated: p.updated, vaultModId: p.vaultModId,
-    canEdit: canEdit(user, p)
+    canEdit: true
   };
 }
 
 api.get('/pages', requireUser, (req, res) => {
   const pages = listAll()
-    .filter((p) => req.user.role === 'admin' || p.ownerId === req.user.id || p.status === 'published')
     .map((p) => adminPageShape(p, req.user));
   res.json({ pages });
 });
@@ -208,7 +206,6 @@ function loadEditable(req) {
   const id = Number(req.params.id);
   const page = Number.isInteger(id) ? getPage(id) : null;
   if (!page) fail(404, 'This page does not exist.');
-  if (!canEdit(req.user, page)) fail(403, 'You can only edit your own pages.');
   return page;
 }
 
@@ -264,8 +261,6 @@ function escHtml(s) {
 api.put('/pages/:id', requireUser, wrap(async (req, res) => {
   const page = loadEditable(req);
   const b = req.body || {};
-  const isAdmin = req.user.role === 'admin';
-
   const title = str(b.title, 120, 'Title');
   if (!title) fail(400, 'Enter a title.');
   const slug = String(b.slug ?? page.slug).trim();
@@ -294,7 +289,7 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
   const vaultChanged = vaultId !== (page.vaultModId ?? null);
 
   let ownerId = page.ownerId;
-  if (isAdmin && b.ownerId != null && Number(b.ownerId) !== page.ownerId) {
+  if (b.ownerId != null && Number(b.ownerId) !== page.ownerId) {
     const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(b.ownerId));
     if (!u) fail(400, 'That account does not exist.');
     ownerId = u.id;
@@ -388,20 +383,16 @@ function ruleText(s) {
   return s.ownerId ? `${type} made by ${userName(s.ownerId)}` : s.modType ? `All ${type.toLowerCase()}` : 'Nothing yet: pick a person or a type';
 }
 
-const canEditSection = (user, s) => user.role === 'admin' || (s.createdBy != null && s.createdBy === user.id);
-
-function loadSection(req, { edit = true } = {}) {
+function loadSection(req) {
   const s = listSections().find((x) => x.id === Number(req.params.id));
   if (!s) fail(404, 'This section does not exist.');
-  if (edit && !canEditSection(req.user, s)) fail(403, 'You can only change sections you made.');
   return s;
 }
 
-function sectionShape(s, published, user) {
+function sectionShape(s, published) {
   const members = sectionMembers(s, published);
   return {
     ...s,
-    canEdit: canEditSection(user, s),
     createdByName: s.createdBy ? userName(s.createdBy) : '',
     rule: ruleText(s),
     count: members.length,
@@ -411,14 +402,14 @@ function sectionShape(s, published, user) {
 
 api.get('/sections', requireUser, (req, res) => {
   const published = listPublished();
-  res.json({ sections: listSections().map((s) => sectionShape(s, published, req.user)) });
+  res.json({ sections: listSections().map((s) => sectionShape(s, published)) });
 });
 
 api.get('/sections/:id', requireUser, (req, res) => {
   const s = loadSection(req);
   const all = listAll();
   const picked = s.mode === 'picked' ? sectionMembers(s, all).map((m) => ({ id: m.id, title: m.title, icon: m.icon, status: m.status, ownerName: m.ownerName })) : [];
-  res.json({ section: { ...sectionShape(s, listPublished(), req.user), picked } });
+  res.json({ section: { ...sectionShape(s, listPublished()), picked } });
 });
 
 function readSection(b, id = null) {
@@ -482,7 +473,7 @@ api.put('/sections/:id', requireUser, (req, res) => {
   res.json({ ok: true });
 });
 
-api.post('/sections/order', requireAdmin, (req, res) => {
+api.post('/sections/order', requireUser, (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : fail(400, 'Missing order.');
   const upd = db.prepare('UPDATE sections SET position = ? WHERE id = ?');
   db.transaction(() => ids.forEach((id, i) => upd.run(i, id)))();
@@ -518,7 +509,7 @@ api.get('/vault/search', requireUser, wrap(async (req, res) => {
   }
 }));
 
-api.post('/vault/refresh-all', requireAdmin, wrap(async (_req, res) => {
+api.post('/vault/refresh-all', requireUser, wrap(async (_req, res) => {
   try {
     const n = await refreshVault();
     res.json({ updated: n });
@@ -544,7 +535,7 @@ api.post('/uploads', requireUser, (req, res, next) => {
 });
 
 api.get('/uploads', requireUser, (req, res) => {
-  const mine = req.user.role !== 'admin' || req.query.mine === '1';
+  const mine = req.query.mine === '1';
   const rows = mine
     ? db.prepare("SELECT * FROM uploads WHERE owner_id = ? AND mime LIKE 'image/%' ORDER BY created_at DESC LIMIT 200").all(req.user.id)
     : db.prepare("SELECT * FROM uploads WHERE mime LIKE 'image/%' ORDER BY created_at DESC LIMIT 200").all();
@@ -561,7 +552,7 @@ api.get('/home', requireUser, (_req, res) => {
   });
 });
 
-api.put('/home', requireAdmin, (req, res) => {
+api.put('/home', requireUser, (req, res) => {
   const tagline = str(req.body?.tagline, 200, 'Tagline');
   const links = Array.isArray(req.body?.links) ? req.body.links : fail(400, 'Missing tiles.');
   if (links.length > 40) fail(400, 'At most 40 tiles.');

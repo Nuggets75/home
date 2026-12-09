@@ -124,8 +124,8 @@ export function TokenForm({ purpose, token }: { purpose: Purpose; token: string 
   const ledes: Record<Purpose, React.ReactNode> = {
     setup: 'This account can do everything: write pages, invite editors and change the home page.',
     invite: state.role === 'admin'
-      ? "You're invited as an admin: you can edit every page, the home page and accounts."
-      : "You're invited to write mod pages on the Doodlepros site. You can edit the pages you create.",
+      ? "You're invited as an admin: you can edit everything on the site, including accounts."
+      : "You're invited as an editor on the Doodlepros site: mod pages, sections and the home page.",
     reset: <>For the account <strong>{state.username}</strong>.</>
   };
 

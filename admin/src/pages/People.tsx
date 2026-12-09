@@ -54,7 +54,7 @@ export function People() {
           <label className="field">
             <span>Role</span>
             <select value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'admin')}>
-              <option value="editor">Editor: writes and edits their own pages</option>
+              <option value="editor">Editor: everything except accounts</option>
               <option value="admin">Admin: everything, including accounts</option>
             </select>
           </label>

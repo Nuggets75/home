@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type PageSummary } from '../api';
-import { Icon, Modal, useSession, useToast } from '../lib';
+import { Icon, Modal, useToast } from '../lib';
 
 type Section = {
   id: number;
@@ -14,7 +14,6 @@ type Section = {
   rule: string;
   count: number;
   preview: { id: number; title: string; icon: string }[];
-  canEdit: boolean;
   createdByName: string;
 };
 type Person = { id: number; displayName: string };
@@ -41,8 +40,6 @@ const blank = (): Draft => ({
 
 export function Sections() {
   const toast = useToast();
-  const { user } = useSession();
-  const isAdmin = user!.role === 'admin';
   const [sections, setSections] = useState<Section[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -64,14 +61,13 @@ export function Sections() {
     if (!sections) return [];
     const out: { label: string; body: Partial<Draft> }[] = [];
     for (const p of people) {
-      if (!isAdmin && p.id !== user!.id) continue;
       const exists = sections.some((s) => s.mode === 'auto' && s.ownerId === p.id && !s.modType);
       if (!exists) out.push({ label: `Made by ${p.displayName}`, body: { title: `Made by ${p.displayName}`, mode: 'auto', ownerId: p.id, modType: '' } });
     }
     if (!sections.some((s) => s.mode === 'auto' && !s.ownerId && s.modType === 'UI')) out.push({ label: 'UI mods', body: { title: 'UI mods', mode: 'auto', modType: 'UI' } });
     if (!sections.some((s) => s.mode === 'auto' && !s.ownerId && s.modType === 'SIM')) out.push({ label: 'Sim mods', body: { title: 'Sim mods', mode: 'auto', modType: 'SIM' } });
     return out;
-  }, [sections, people, isAdmin, user]);
+  }, [sections, people]);
 
   const move = async (i: number, d: number) => {
     if (!sections) return;
@@ -102,7 +98,6 @@ export function Sections() {
         Sections sort the mods into rows on the home page and give each group its own page, like <code>/mods/made-by-deli</code>.
         Automatic sections fill themselves: a new mod by Deli shows up in "Made by Deli" on its own. Hand-picked sections hold exactly the mods you choose.
         A mod can be in several sections.
-        {!isAdmin && ' You can change the sections you made. An admin sets the order on the home page.'}
       </p>
 
       {quickAdds.length > 0 && (
@@ -129,12 +124,10 @@ export function Sections() {
         <ol className="section-list" role="list">
           {sections.map((s, i) => (
             <li key={s.id}>
-              {isAdmin && (
-                <div className="sec-order">
-                  <button type="button" className="icon-btn" aria-label={`Move ${s.title} up`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={15} /></button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${s.title} down`} disabled={i === sections.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={15} /></button>
-                </div>
-              )}
+              <div className="sec-order">
+                <button type="button" className="icon-btn" aria-label={`Move ${s.title} up`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={15} /></button>
+                <button type="button" className="icon-btn" aria-label={`Move ${s.title} down`} disabled={i === sections.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={15} /></button>
+              </div>
               <div className="sec-main">
                 <div className="sec-title">
                   <strong>{s.title}</strong>
@@ -152,26 +145,22 @@ export function Sections() {
                 )}
               </div>
               <label className="check sec-home">
-                <input type="checkbox" checked={s.onHome} disabled={!s.canEdit} onChange={async (e) => {
+                <input type="checkbox" checked={s.onHome} onChange={async (e) => {
                   const onHome = e.target.checked;
                   setSections((all) => all!.map((x) => (x.id === s.id ? { ...x, onHome } : x)));
                   try { await api.patch(`/sections/${s.id}`, { onHome }); } catch (err: any) { toast.show(err.message, 'error'); load(); }
                 }} />
                 <span>On home page</span>
               </label>
-              {s.canEdit ? (
-                <div className="sec-actions">
-                  <button type="button" className="btn btn-small" onClick={() => openEdit(s)}>Edit</button>
-                  <button type="button" className="icon-btn" aria-label={`Delete ${s.title}`} onClick={() => setConfirmDelete(s)}><Icon name="trash" size={16} /></button>
-                </div>
-              ) : (
-                <div className="sec-actions"><span className="hint small">Admin only</span></div>
-              )}
+              <div className="sec-actions">
+                <button type="button" className="btn btn-small" onClick={() => openEdit(s)}>Edit</button>
+                <button type="button" className="icon-btn" aria-label={`Delete ${s.title}`} onClick={() => setConfirmDelete(s)}><Icon name="trash" size={16} /></button>
+              </div>
             </li>
           ))}
         </ol>
       )}
-      <p className="hint small">The home page shows the sections ticked "On home page", in this order. With more than one, each row shows 5 mods and links to the rest.{isAdmin ? '' : ' New sections go to the bottom until an admin moves them.'}</p>
+      <p className="hint small">The home page shows the sections ticked "On home page", in this order. With more than one, each row shows 5 mods and links to the rest.</p>
 
       {draft && <SectionEditor draft={draft} people={people} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); load(); }} />}
 
