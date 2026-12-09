@@ -384,7 +384,7 @@ function SectionsPanel({ page, picked, onChange }: { page: Page; picked: number[
     return (
       <section className="panel">
         <h3>Sections</h3>
-        <p className="hint small">No sections yet. An admin can add them under Sections, like "Made by Deli" or "Sim mods".</p>
+        <p className="hint small">No sections yet. Add them under Sections, like "Made by Deli" or "Sim mods".</p>
       </section>
     );
   }

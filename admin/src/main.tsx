@@ -28,7 +28,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </Link>
           <nav className="bar-nav" aria-label="Editor">
             {tab('/admin', 'Pages', (p) => p === '/admin' || p.startsWith('/admin/pages'))}
-            {isAdmin && tab('/admin/sections', 'Sections', (p) => p === '/admin/sections')}
+            {tab('/admin/sections', 'Sections', (p) => p === '/admin/sections')}
             {isAdmin && tab('/admin/home', 'Home page', (p) => p === '/admin/home')}
             {isAdmin && tab('/admin/people', 'People', (p) => p === '/admin/people')}
             {tab('/admin/account', 'Account', (p) => p === '/admin/account')}
@@ -72,7 +72,7 @@ function Routes() {
   let page: React.ReactNode;
   if (path === '/admin' || path === '/admin/') page = <Dashboard />;
   else if ((r = m(/^\/admin\/pages\/(\d+)$/))) page = <EditorPage key={r[1]} id={Number(r[1])} />;
-  else if (path === '/admin/sections' && user.role === 'admin') page = <Sections />;
+  else if (path === '/admin/sections') page = <Sections />;
   else if (path === '/admin/home' && user.role === 'admin') page = <HomeSettings />;
   else if (path === '/admin/people' && user.role === 'admin') page = <People />;
   else if (path === '/admin/account') page = <Account />;

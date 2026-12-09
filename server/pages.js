@@ -135,7 +135,8 @@ export function sectionView(row) {
     ownerId: row.owner_id,
     modType: row.mod_type,
     onHome: Boolean(row.on_home),
-    position: row.position
+    position: row.position,
+    createdBy: row.created_by ?? null
   };
 }
 

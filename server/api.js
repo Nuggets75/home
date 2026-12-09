@@ -388,27 +388,37 @@ function ruleText(s) {
   return s.ownerId ? `${type} made by ${userName(s.ownerId)}` : s.modType ? `All ${type.toLowerCase()}` : 'Nothing yet: pick a person or a type';
 }
 
-function sectionShape(s, published) {
+const canEditSection = (user, s) => user.role === 'admin' || (s.createdBy != null && s.createdBy === user.id);
+
+function loadSection(req, { edit = true } = {}) {
+  const s = listSections().find((x) => x.id === Number(req.params.id));
+  if (!s) fail(404, 'This section does not exist.');
+  if (edit && !canEditSection(req.user, s)) fail(403, 'You can only change sections you made.');
+  return s;
+}
+
+function sectionShape(s, published, user) {
   const members = sectionMembers(s, published);
   return {
     ...s,
+    canEdit: canEditSection(user, s),
+    createdByName: s.createdBy ? userName(s.createdBy) : '',
     rule: ruleText(s),
     count: members.length,
     preview: members.slice(0, 6).map((m) => ({ id: m.id, title: m.title, icon: m.icon }))
   };
 }
 
-api.get('/sections', requireUser, (_req, res) => {
+api.get('/sections', requireUser, (req, res) => {
   const published = listPublished();
-  res.json({ sections: listSections().map((s) => sectionShape(s, published)) });
+  res.json({ sections: listSections().map((s) => sectionShape(s, published, req.user)) });
 });
 
-api.get('/sections/:id', requireAdmin, (req, res) => {
-  const s = listSections().find((x) => x.id === Number(req.params.id));
-  if (!s) fail(404, 'This section does not exist.');
+api.get('/sections/:id', requireUser, (req, res) => {
+  const s = loadSection(req);
   const all = listAll();
   const picked = s.mode === 'picked' ? sectionMembers(s, all).map((m) => ({ id: m.id, title: m.title, icon: m.icon, status: m.status, ownerName: m.ownerName })) : [];
-  res.json({ section: { ...sectionShape(s, listPublished()), picked } });
+  res.json({ section: { ...sectionShape(s, listPublished(), req.user), picked } });
 });
 
 function readSection(b, id = null) {
@@ -443,24 +453,23 @@ function savePicked(sectionId, ids) {
   clean.forEach((id, i) => ins.run(sectionId, id, i));
 }
 
-api.post('/sections', requireAdmin, (req, res) => {
+api.post('/sections', requireUser, (req, res) => {
   const v = readSection(req.body || {});
   const t = now();
   const pos = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM sections').get().n;
   const id = db.transaction(() => {
     const info = db.prepare(
-      `INSERT INTO sections (slug, title, description, mode, owner_id, mod_type, on_home, position, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(v.slug, v.title, v.description, v.mode, v.ownerId, v.modType, v.onHome, pos, t, t);
+      `INSERT INTO sections (slug, title, description, mode, owner_id, mod_type, on_home, position, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(v.slug, v.title, v.description, v.mode, v.ownerId, v.modType, v.onHome, pos, req.user.id, t, t);
     if (v.mode === 'picked') savePicked(info.lastInsertRowid, req.body?.picked);
     return info.lastInsertRowid;
   })();
   res.status(201).json({ id });
 });
 
-api.put('/sections/:id', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  if (!db.prepare('SELECT 1 FROM sections WHERE id = ?').get(id)) fail(404, 'This section does not exist.');
+api.put('/sections/:id', requireUser, (req, res) => {
+  const id = loadSection(req).id;
   const v = readSection(req.body || {}, id);
   db.transaction(() => {
     db.prepare(
@@ -480,14 +489,16 @@ api.post('/sections/order', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-api.patch('/sections/:id', requireAdmin, (req, res) => {
+api.patch('/sections/:id', requireUser, (req, res) => {
+  const s = loadSection(req);
   if (typeof req.body?.onHome !== 'boolean') fail(400, 'Nothing to change.');
-  db.prepare('UPDATE sections SET on_home = ? WHERE id = ?').run(req.body.onHome ? 1 : 0, Number(req.params.id));
+  db.prepare('UPDATE sections SET on_home = ? WHERE id = ?').run(req.body.onHome ? 1 : 0, s.id);
   res.json({ ok: true });
 });
 
-api.delete('/sections/:id', requireAdmin, (req, res) => {
-  db.prepare('DELETE FROM sections WHERE id = ?').run(Number(req.params.id));
+api.delete('/sections/:id', requireUser, (req, res) => {
+  const s = loadSection(req);
+  db.prepare('DELETE FROM sections WHERE id = ?').run(s.id);
   res.json({ ok: true });
 });
 

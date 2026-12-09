@@ -164,7 +164,11 @@ const MIGRATIONS = [
       ALTER TABLE pages DROP COLUMN kind;
       ALTER TABLE pages DROP COLUMN featured;
     `);
-  }
+  },
+
+  // 3: who made a section. Editors can change the sections they made;
+  // sections from before this (made by an admin) stay admin-only.
+  `ALTER TABLE sections ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;`
 ];
 
 function migrate() {
