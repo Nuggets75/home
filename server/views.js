@@ -252,7 +252,31 @@ export function modsIndex(req, { pages, sections, active }) {
   });
 }
 
-export function modPage(req, { page, listedIn, more, isDraft }) {
+function fileSize(n) {
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+function testFiles(files) {
+  return html`
+      <section class="test-files" aria-labelledby="test-h">
+        <h2 id="test-h">Test versions</h2>
+        <p>Builds for testing that aren't in the vault yet.</p>
+        <ul role="list">
+          ${files.map((f) => html`
+          <li>
+            <div class="tf-text">
+              <strong>${f.name}</strong>
+              ${f.note ? html`<span class="tf-note">${f.note}</span>` : ''}
+              <span class="tf-meta">${fileSize(f.size)}, uploaded ${formatDate(f.createdAt)}</span>
+            </div>
+            <a class="btn btn-small" href="${f.url}" download rel="nofollow">Download</a>
+          </li>`)}
+        </ul>
+      </section>`;
+}
+
+export function modPage(req, { page, listedIn, files = [], more, isDraft }) {
   const v = page.vault;
   const releasedText = page.releasedAt ? formatDate(page.releasedAt) : formatDate(page.editedAt);
   const vaultName = v?.name || '';
@@ -280,6 +304,7 @@ export function modPage(req, { page, listedIn, more, isDraft }) {
         <button type="button" class="btn" data-copy="${req.app.locals.publicUrl(req)}/${page.slug}">Copy link to this page</button>
       </div>
       ${vaultName ? html`<p class="vault-hint">In the FAF client, open the mod vault and search for <strong>${vaultName}</strong>.</p>` : ''}
+      ${files.length ? testFiles(files) : ''}
       ${page.tags.length ? html`<ul class="tags" role="list" aria-label="Tags">${page.tags.map((t) => html`<li>${t}</li>`)}</ul>` : ''}
       ${listedIn.length ? html`<p class="listed-in">Listed in ${listedIn.map((sec) => html`<a class="chip-link" href="/mods/${sec.slug}">${sec.title}</a>`)}</p>` : ''}
     </header>

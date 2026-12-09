@@ -18,16 +18,16 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 # 3) the running image
 FROM node:22-bookworm-slim
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data FILES_DIR=/files
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
 COPY public ./public
 COPY --from=admin /app/admin/dist ./admin/dist
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data /files && chown node:node /data /files
 USER node
-VOLUME /data
+VOLUME ["/data", "/files"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
   CMD node -e "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

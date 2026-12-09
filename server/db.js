@@ -167,7 +167,22 @@ const MIGRATIONS = [
   },
 
   // 3: who made a section, shown in the Sections list.
-  `ALTER TABLE sections ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;`
+  `ALTER TABLE sections ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;`,
+
+  // 4: test-version files attached to a mod page (stored in FILES_DIR).
+  `
+  CREATE TABLE page_files (
+    id         INTEGER PRIMARY KEY,
+    page_id    INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    file       TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    owner_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX page_files_page ON page_files(page_id);
+  `
 ];
 
 function migrate() {

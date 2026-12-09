@@ -46,11 +46,17 @@ export type Upload = {
   original: string;
 };
 
-/** Upload one file with progress (0..1). XHR, because fetch has no upload progress. */
-export function uploadFile(file: File, onProgress?: (p: number) => void): Promise<Upload> {
+/** Upload one image or video for page text, with progress (0..1). */
+export async function uploadFile(file: File, onProgress?: (p: number) => void): Promise<Upload> {
+  const data = await postForm<{ upload: Upload }>('/api/uploads', { file }, onProgress);
+  return data.upload;
+}
+
+/** POST multipart form data with upload progress. XHR, because fetch has no upload progress. */
+export function postForm<T>(url: string, fields: Record<string, string | File>, onProgress?: (p: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/uploads');
+    xhr.open('POST', url);
     xhr.setRequestHeader('X-DP', '1');
     xhr.responseType = 'json';
     xhr.upload.onprogress = (e) => {
@@ -58,13 +64,15 @@ export function uploadFile(file: File, onProgress?: (p: number) => void): Promis
     };
     xhr.onload = () => {
       const data = xhr.response;
-      if (xhr.status >= 200 && xhr.status < 300 && data?.upload) resolve(data.upload);
+      if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data as T);
       else if (xhr.status === 413 && !data) reject(new ApiError(413, 'The file is larger than the server or proxy allows.'));
       else reject(new ApiError(xhr.status, data?.error || `Upload failed (${xhr.status}).`));
     };
     xhr.onerror = () => reject(new ApiError(0, 'The upload was cut off. Check your connection and try again.'));
     const form = new FormData();
-    form.append('file', file);
+    // Text fields first, so the server has them before the file arrives.
+    for (const [k, v] of Object.entries(fields)) if (!(v instanceof File)) form.append(k, v);
+    for (const [k, v] of Object.entries(fields)) if (v instanceof File) form.append(k, v);
     xhr.send(form);
   });
 }
@@ -117,6 +125,11 @@ export type Page = PageSummary & {
   bodyJson: any;
   bodyHtml: string;
   sections: { id: number; title: string; mode: 'auto' | 'picked'; rule: string; inIt: boolean }[];
+  files: PageFile[];
+  filesUsed: number;
+  filesLimit: number;
   createdAt: number;
   publishedAt: number | null;
 };
+
+export type PageFile = { id: number; name: string; size: number; note: string; createdAt: number; url: string };

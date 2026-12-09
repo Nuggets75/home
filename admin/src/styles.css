@@ -417,3 +417,17 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; backgro
 .vault-results.short .thumb-blank { width: 40px; height: 40px; }
 .members .thumb-blank { font-size: 0.8rem; }
 .vault-results .vault-more { justify-content: center; border-bottom: 0; padding-top: 12px; }
+
+/* ---------- test versions ---------- */
+
+.usage { display: flex; flex-direction: column; gap: 4px; }
+.usage-bar { height: 6px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
+.usage-bar span { display: block; height: 100%; background: var(--teal); }
+.usage-bar span.full { background: var(--coral); }
+.file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.file-list li { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: 10px; }
+.file-head { display: flex; flex-direction: column; min-width: 0; }
+.file-name { color: var(--cream); font-weight: 600; overflow-wrap: anywhere; text-decoration: none; }
+.file-name:hover { text-decoration: underline; }
+.file-note { height: 34px !important; font-size: 0.9rem; }
+.file-list .btn-row { align-items: center; }

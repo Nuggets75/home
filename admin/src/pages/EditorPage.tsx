@@ -3,6 +3,7 @@ import { api, uploadFile, type Page, type VaultMod } from '../api';
 import { copyText, formatDate, formatWhen, Icon, Link, Modal, navigate, setNavigationBlocker, useToast } from '../lib';
 import { RichEditor } from '../editor/RichEditor';
 import { VaultPicker } from '../components/VaultPicker';
+import { TestFiles } from '../components/TestFiles';
 
 type Form = {
   title: string;
@@ -245,6 +246,8 @@ function EditorForm({ initial }: { initial: Page }) {
             </>
           )}
         </section>
+
+        <TestFiles pageId={page.id} published={page.status === 'published'} initial={page.files} used={page.filesUsed} limit={page.filesLimit} />
 
         <section className="panel">
           <h3>Icon</h3>

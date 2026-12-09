@@ -11,6 +11,7 @@ import { listPublished, getPageBySlug, redirectFor, listSections, getSectionBySl
 import { homePage, modsIndex, modPage, notFound } from './views.js';
 import { startVaultRefresh } from './vault.js';
 import { cleanTmp } from './uploads.js';
+import { getFile, filePath, listFiles, cleanFiles } from './files.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -73,6 +74,20 @@ app.get('/robots.txt', (req, res) => {
 });
 
 app.use(loadUser);
+
+// Test-version downloads. Always a download, never shown in the browser.
+// Files of a draft page are only for logged-in editors, like the page.
+app.get('/files/:id/:name', (req, res) => {
+  const row = getFile(Number(req.params.id));
+  if (!row || (row.page_status !== 'published' && !req.user)) return send(res, notFound(req), 404);
+  res.set({
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, max-age=300'
+  });
+  res.download(filePath(row), row.name, { headers: { 'Content-Type': 'application/octet-stream' }, dotfiles: 'allow' }, (err) => {
+    if (err && !res.headersSent) send(res, notFound(req), 404);
+  });
+});
 
 app.use('/api', api);
 
@@ -141,10 +156,11 @@ app.get('/:slug', (req, res) => {
   const isDraft = page.status !== 'published';
   if (isDraft && !req.user) return send(res, notFound(req), 404);
   const listedIn = isDraft ? [] : sectionsOf(page);
+  const files = listFiles(page.id);
   const more = page.ownerId
     ? listPublished().filter((p) => p.ownerId === page.ownerId && p.id !== page.id).slice(0, 5)
     : [];
-  send(res, modPage(req, { page, listedIn, more, isDraft }));
+  send(res, modPage(req, { page, listedIn, files, more, isDraft }));
 });
 
 app.use((req, res) => send(res, notFound(req), 404));
@@ -161,5 +177,6 @@ app.listen(PORT, () => {
   startVaultRefresh();
   pruneExpired();
   cleanTmp();
-  setInterval(() => { pruneExpired(); cleanTmp(); }, 6 * 3600_000).unref();
+  cleanFiles();
+  setInterval(() => { pruneExpired(); cleanTmp(); cleanFiles(); }, 6 * 3600_000).unref();
 });

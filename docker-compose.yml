@@ -15,10 +15,18 @@ services:
       # Optional:
       # MAX_IMAGE_MB: 25
       # MAX_VIDEO_MB: 500
+      # MAX_FILES_MB_PER_PAGE: 500
       # VAULT_REFRESH_MINUTES: 30
     volumes:
       # Database and uploaded images/videos. Back this up.
       - dp-home-data:/data
+      # Test-version files of the mod pages. To keep them on another drive,
+      # replace this line with a folder there, e.g.
+      #   - /mnt/bigdisk/dp-home-files:/files
+      # and give that folder to the container's user once:
+      #   sudo chown -R 1000:1000 /mnt/bigdisk/dp-home-files
+      - dp-home-files:/files
 
 volumes:
   dp-home-data:
+  dp-home-files:

@@ -6,6 +6,7 @@ The DP clan's main site at **home.doodlepros.com**:
 - **Mod pages** at `home.doodlepros.com/<name>`, written in a rich-text editor with images, videos, YouTube and tables. Put the page's link into the mod's vault description.
 - **Sections** sort the mods into rows on the home page, each with its own page at `/mods/<section>`. Automatic sections fill themselves ("Made by Deli", "Sim mods", or both rules together); hand-picked ones hold the mods you choose ("Minigames"). A mod can be in several. They're managed under **Sections**; hand-picked sections can also be ticked from the page editor.
 - **FAF vault sync**: link a page to its vault mod and the version, type, icon, release date and download stay current by themselves (every 30 minutes, or with "Update now").
+- **Test versions**: optional files on a mod page (any type, up to 500 MB in total per page) for testers, shown on the page next to the vault download. They're stored in their own volume.
 - **Accounts**: editors can do everything (every mod page, sections, the home page tiles); admins can also manage accounts and invites.
 
 ## Deploy (Dockhand)
@@ -14,7 +15,9 @@ The DP clan's main site at **home.doodlepros.com**:
 2. In Nginx Proxy Manager: proxy host `home.doodlepros.com` to `http://<docker VM IP>:8091`, Let's Encrypt certificate, Force SSL, **Cache Assets off**.
 3. Start it, open the container's **Logs**, and follow the one-time setup link printed there to create your admin account. The link is printed on every start until it's used.
 
-**Updating** after a push: rebuild the stack without cache, then restart it. The database and uploads live in the `dp-home-data` volume and survive rebuilds. Back that volume up.
+**Updating** after a push: rebuild the stack without cache, then restart it. The database and uploads live in the `dp-home-data` volume, test-version files in `dp-home-files`; both survive rebuilds. Back up `dp-home-data`.
+
+**Test files on another drive:** in `docker-compose.yml`, replace `dp-home-files:/files` with a folder on that drive (e.g. `/mnt/bigdisk/dp-home-files:/files`), run `sudo chown -R 1000:1000` on that folder, and copy the old volume's files over (`docker volume inspect dp-home-files` shows where they are).
 
 **Big video uploads:** videos can be up to 500 MB. If an upload fails with "larger than the server or proxy allows", add `client_max_body_size 600m;` in the proxy host's Advanced tab in Nginx Proxy Manager.
 
@@ -31,6 +34,8 @@ Fastest way to make a page: **New page**, "From a vault mod", search his mod, **
 | `PUBLIC_URL` | address the request came in on | Used in setup/invite links and link previews |
 | `MAX_IMAGE_MB` | `25` | Largest image upload |
 | `MAX_VIDEO_MB` | `500` | Largest video upload (MP4, WebM) |
+| `MAX_FILES_MB_PER_PAGE` | `500` | Test-version files per mod page, all files together |
+| `FILES_DIR` | `/files` | Where test-version files are stored |
 | `VAULT_REFRESH_MINUTES` | `30` | How often vault data is refreshed |
 | `VAULT_API` | `https://webclient.faforever.com/api/faf` | Where vault data is read (the web client's proxy, which holds the FAF API login) |
 

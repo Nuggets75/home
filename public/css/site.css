@@ -395,6 +395,25 @@ code {
   padding: 9px var(--gutter); font-weight: 600;
 }
 
+/* ---------- test versions ---------- */
+
+.test-files {
+  margin-top: 22px; padding: 16px 18px 6px;
+  border: 1px dashed var(--line-strong); border-radius: 14px;
+}
+.test-files h2 { font-size: 1.1rem; font-weight: 640; }
+.test-files > p { margin: 4px 0 8px; color: var(--muted); font-size: 0.95rem; }
+.test-files ul { list-style: none; margin: 0; padding: 0; }
+.test-files li {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 0; border-top: 1px solid var(--line);
+}
+.tf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tf-text strong { color: var(--cream); font-weight: 600; overflow-wrap: anywhere; }
+.tf-note { font-size: 0.95rem; }
+.tf-meta { color: var(--muted); font-size: 0.86rem; }
+.btn-small { padding: 6px 14px; font-size: 0.92rem; flex: none; }
+
 /* ---------- prose (page bodies) ---------- */
 
 .prose { padding-top: 36px; font-size: 1.08rem; line-height: 1.7; }

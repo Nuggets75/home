@@ -19,6 +19,10 @@ import {
 import { receive, storeUpload, uploadLimits } from './uploads.js';
 import { searchVault, refreshVault, vaultStatus, fetchVaultMods } from './vault.js';
 import { iconKeys } from './icons.js';
+import {
+  receiveFile, storePageFile, listFiles, usedBy, deleteFile, pageFileRows, removeFromDisk,
+  PAGE_LIMIT, FileError, mb, limitText
+} from './files.js';
 
 export const api = express.Router();
 
@@ -197,6 +201,9 @@ function fullPage(p, user) {
     bodyJson: p.bodyJson ? JSON.parse(p.bodyJson) : null,
     bodyHtml: p.bodyHtml,
     sections: pageSections(p),
+    files: listFiles(p.id),
+    filesUsed: usedBy(p.id),
+    filesLimit: PAGE_LIMIT,
     createdAt: p.createdAt,
     publishedAt: p.publishedAt
   };
@@ -337,11 +344,48 @@ api.put('/pages/:id', requireUser, wrap(async (req, res) => {
   res.json({ page: fullPage(getPage(page.id), req.user), vaultError });
 }));
 
-api.delete('/pages/:id', requireUser, (req, res) => {
+api.delete('/pages/:id', requireUser, wrap(async (req, res) => {
   const page = loadEditable(req);
+  const files = pageFileRows(page.id);
   db.prepare('DELETE FROM pages WHERE id = ?').run(page.id);
+  await removeFromDisk(files);
+  res.json({ ok: true });
+}));
+
+// ---------- test-version files ----------
+
+api.post('/pages/:id/files', requireUser, (req, res, next) => {
+  const page = loadEditable(req);
+  // Turn a too-big upload away before receiving it, when the size is known.
+  const declared = Number(req.get('content-length') || 0);
+  const used = usedBy(page.id);
+  if (declared && used + declared > PAGE_LIMIT + 64 * 1024) {
+    return next(new HttpError(413, `This page has ${mb(used)} of ${limitText()} used, and this file doesn't fit. Delete an older file first.`));
+  }
+  receiveFile(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return next(new HttpError(413, `A page can hold at most ${limitText()} of test files.`));
+      return next(new HttpError(400, 'The upload could not be read.'));
+    }
+    storePageFile(page.id, req.file, req.body?.note, req.user.id)
+      .then((file) => res.status(201).json({ file, used: usedBy(page.id), limit: PAGE_LIMIT }))
+      .catch((e) => next(e instanceof FileError ? new HttpError(e.status, e.message) : e));
+  });
+});
+
+api.patch('/files/:id', requireUser, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.prepare('SELECT 1 FROM page_files WHERE id = ?').get(id)) fail(404, 'This file does not exist.');
+  const note = str(req.body?.note, 200, 'Note');
+  db.prepare('UPDATE page_files SET note = ? WHERE id = ?').run(note, id);
   res.json({ ok: true });
 });
+
+api.delete('/files/:id', requireUser, wrap(async (req, res) => {
+  const row = await deleteFile(Number(req.params.id));
+  if (!row) fail(404, 'This file does not exist.');
+  res.json({ ok: true, used: usedBy(row.page_id), limit: PAGE_LIMIT });
+}));
 
 api.post('/pages/:id/vault-refresh', requireUser, wrap(async (req, res) => {
   const page = loadEditable(req);
