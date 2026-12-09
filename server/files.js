@@ -13,7 +13,7 @@ import multer from 'multer';
 import { db, now } from './db.js';
 
 export const FILES_DIR = path.resolve(process.env.FILES_DIR || '/files');
-export const PAGE_LIMIT = Number(process.env.MAX_FILES_MB_PER_PAGE || 500) * 1024 * 1024;
+export const PAGE_LIMIT = Number(process.env.MAX_FILES_MB_PER_PAGE || 1024) * 1024 * 1024;
 const TMP_DIR = path.join(FILES_DIR, '.tmp');
 fs.mkdirSync(TMP_DIR, { recursive: true });
 
@@ -26,7 +26,7 @@ export class FileError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+export const mb = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 export const limitText = () => mb(PAGE_LIMIT);
 
 /** Bytes already used by a page's files. */

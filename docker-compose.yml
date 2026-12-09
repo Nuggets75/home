@@ -15,7 +15,7 @@ services:
       # Optional:
       # MAX_IMAGE_MB: 25
       # MAX_VIDEO_MB: 500
-      # MAX_FILES_MB_PER_PAGE: 500
+      # MAX_FILES_MB_PER_PAGE: 1024
       # VAULT_REFRESH_MINUTES: 30
     volumes:
       # Database and uploaded images/videos. Back this up.

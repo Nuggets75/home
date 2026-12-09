@@ -171,7 +171,7 @@ app.use((err, req, res, _next) => {
   res.status(500).type('text/plain').send('Something went wrong on the server.');
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`dp-home listening on port ${PORT}`);
   ensureSetupLink(PUBLIC_URL || `http://localhost:${PORT}`);
   startVaultRefresh();
@@ -180,3 +180,7 @@ app.listen(PORT, () => {
   cleanFiles();
   setInterval(() => { pruneExpired(); cleanTmp(); cleanFiles(); }, 6 * 3600_000).unref();
 });
+
+// Big test-version uploads can take a while on a slow connection. Node's
+// default cuts a request off after 5 minutes; allow an hour.
+server.requestTimeout = 60 * 60_000;
