@@ -2,7 +2,8 @@
 // fast, and link previews (Discord, the FAF forum) see real titles, text and
 // icons.
 
-import { getSetting } from './db.js';
+import { getSetting, db } from './db.js';
+import { listSections } from './pages.js';
 import { iconSvg } from './icons.js';
 import { renderBody } from './sanitize.js';
 
@@ -63,13 +64,48 @@ const typeLabel = (p) => (p.modType === 'Sim' ? 'Sim mod' : p.modType === 'UI' ?
 
 // ---------- layout ----------
 
+/**
+ * The side navigation: home, all mods, every section and every tool.
+ * `active` is 'home', 'mods' or 'section:<slug>'.
+ */
+function sideNav(active) {
+  const sections = listSections();
+  const links = db.prepare('SELECT * FROM links WHERE hidden = 0 ORDER BY position, id').all();
+  const cur = (key) => (active === key ? raw(' aria-current="page"') : '');
+  const toolIcon = (l) => (l.icon && l.icon.startsWith('/uploads/') ? html`<img src="${l.icon}" alt="">` : raw(iconSvg(l.icon)));
+  return html`
+<aside class="side-nav" id="site-nav">
+  <div class="side-top">
+    <a class="side-brand" href="/"><img src="/assets/logo.svg" alt="" width="40" height="40"><span>Doodlepros</span></a>
+    <button type="button" class="menu-btn" aria-expanded="false" aria-controls="side-menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menu
+    </button>
+  </div>
+  <div class="side-menu" id="side-menu">
+    <nav class="side-links" aria-label="Main">
+      <a href="/"${cur('home')}>Home</a>
+      <a href="/mods"${cur('mods')}>All mods</a>
+    </nav>
+    ${sections.length ? html`
+    <p class="side-head" id="nav-sections">Sections</p>
+    <nav class="side-links" aria-labelledby="nav-sections">
+      ${sections.map((x) => html`<a href="/mods/${x.slug}"${cur(`section:${x.slug}`)}>${x.title}</a>`)}
+    </nav>` : ''}
+    ${links.length ? html`
+    <p class="side-head" id="nav-tools">Tools</p>
+    <nav class="side-links" aria-labelledby="nav-tools">
+      ${links.map((l) => html`<a href="${l.url}" rel="noopener"><span class="si">${toolIcon(l)}</span>${l.title}</a>`)}
+    </nav>` : ''}
+    <p class="side-foot"><a href="/admin" rel="nofollow">Editor login</a></p>
+  </div>
+</aside>`;
+}
+
 export function layout(req, { title, description = '', image = '', path = '/', body, active = '', bare = false, noindex = false }) {
   const base = req.app.locals.publicUrl(req);
   const fullTitle = title ? `${title} | Doodlepros` : 'Doodlepros';
   const desc = description || getSetting('tagline');
   const img = image ? (image.startsWith('http') ? image : `${base}${image}`) : `${base}/assets/og.png`;
-  const nav = (href, label, key) =>
-    html`<a href="${href}"${active === key ? raw(' aria-current="page"') : ''}>${label}</a>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -93,15 +129,8 @@ ${noindex ? '<meta name="robots" content="noindex">' : ''}
 </head>
 <body${bare ? ' class="bare"' : ''}>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <div class="top-inner">
-    <a class="brand" href="/"><img src="/assets/logo.svg" alt="" width="34" height="34"><span>Doodlepros</span></a>
-    <nav class="top-nav" aria-label="Main">
-      ${fmt(nav('/#tools', 'Tools', 'tools'))}
-      ${fmt(nav('/mods', 'Mods', 'mods'))}
-    </nav>
-  </div>
-</header>
+${fmt(sideNav(active))}
+<div class="content">
 <main id="main">
 ${fmt(body)}
 </main>
@@ -111,6 +140,7 @@ ${fmt(body)}
     <p class="foot-links"><a href="/mods">All mods</a><a href="/admin" rel="nofollow">Editor login</a></p>
   </div>
 </footer>
+</div>
 </body>
 </html>`;
 }
@@ -166,15 +196,6 @@ export function homePage(req, { links, rows, latest, total }) {
   const body = html`
   <section class="hero">
     <div class="hero-inner">
-      <svg class="hero-logo" viewBox="0 0 100 100" aria-hidden="true">
-        <image href="/assets/logo-mesh.svg" width="100" height="100"/>
-        <g class="hero-letters" fill="none" stroke="#343434" stroke-width="3.4">
-          <circle cx="31.3" cy="51" r="13.3" pathLength="100"/>
-          <path d="M44.6 25.5V64.3" pathLength="100"/>
-          <circle cx="68.7" cy="51" r="13.3" pathLength="100"/>
-          <path d="M55.4 37.7V78.5" pathLength="100"/>
-        </g>
-      </svg>
       <div class="hero-text">
         <h1>Doodlepros</h1>
         <p>${tagline}</p>
@@ -247,7 +268,7 @@ export function modsIndex(req, { pages, sections, active }) {
     title,
     description: active ? active.description || `${title}: mods by the DP clan for Forged Alliance Forever.` : 'Mods made by DP clan members for Forged Alliance Forever.',
     body,
-    active: 'mods',
+    active: active ? `section:${active.slug}` : 'mods',
     path: active ? `/mods/${active.slug}` : '/mods'
   });
 }
@@ -284,33 +305,43 @@ export function modPage(req, { page, listedIn, files = [], more, isDraft }) {
   const body = html`
   ${isDraft ? html`<div class="draft-bar">Draft. Only editors can see this page until it is published.</div>` : ''}
   <article class="mod">
-    <header class="mod-head">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="/mods">Mods</a></nav>
-      <div class="mod-title">
-        ${modIcon(page, 'mod-icon mod-icon-lg')}
-        <div>
-          <h1>${page.title}</h1>
-          <p class="byline">by ${page.ownerName}${page.credits ? html`<span class="credits">${page.credits}</span>` : ''}</p>
+    <div class="mod-layout">
+      <header class="mod-head">
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/mods">Mods</a></nav>
+        <div class="mod-title">
+          ${modIcon(page, 'mod-icon mod-icon-lg')}
+          <div>
+            <h1>${page.title}</h1>
+            <p class="byline">by ${page.ownerName}${page.credits ? html`<span class="credits">${page.credits}</span>` : ''}</p>
+          </div>
         </div>
-      </div>
-      ${page.summary ? html`<p class="mod-summary">${page.summary}</p>` : ''}
-      <dl class="facts">
-        <div><dt>Type</dt><dd>${typeLabel(page)}</dd></div>
-        ${page.version ? html`<div><dt>Version</dt><dd>${page.version.replace(/^v/i, '')}</dd></div>` : ''}
-        <div><dt>${page.releasedAt ? 'Released' : 'Updated'}</dt><dd class="${isRecent(page.releasedAt || page.editedAt) ? 'fresh' : ''}">${releasedText}</dd></div>
-      </dl>
-      <div class="actions">
-        ${v?.download ? html`<a class="btn btn-primary" href="${v.download}" rel="nofollow">Download version ${v.version}</a>` : ''}
-        ${v?.repository && /^https:\/\//.test(v.repository) ? html`<a class="btn" href="${v.repository}" rel="noopener nofollow">Source code</a>` : ''}
-        <button type="button" class="btn" data-copy="${req.app.locals.publicUrl(req)}/${page.slug}">Copy link to this page</button>
-      </div>
-      ${vaultName ? html`<p class="vault-hint">In the FAF client, open the mod vault and search for <strong>${vaultName}</strong>.</p>` : ''}
-      ${files.length ? testFiles(files) : ''}
-      ${page.tags.length ? html`<ul class="tags" role="list" aria-label="Tags">${page.tags.map((t) => html`<li>${t}</li>`)}</ul>` : ''}
-      ${listedIn.length ? html`<p class="listed-in">Listed in ${listedIn.map((sec) => html`<a class="chip-link" href="/mods/${sec.slug}">${sec.title}</a>`)}</p>` : ''}
-    </header>
+        ${page.summary ? html`<p class="mod-summary">${page.summary}</p>` : ''}
+      </header>
 
-    ${page.bodyHtml ? html`<div class="prose">${raw(renderBody(page.bodyHtml))}</div>` : ''}
+      <aside class="mod-side" aria-label="Download and details">
+        <div class="side-card">
+          ${v?.download ? html`<a class="btn btn-primary btn-block" href="${v.download}" rel="nofollow">Download version ${v.version}</a>` : ''}
+          <dl class="side-facts">
+            <div><dt>Type</dt><dd>${typeLabel(page)}</dd></div>
+            ${page.version ? html`<div><dt>Version</dt><dd>${page.version.replace(/^v/i, '')}</dd></div>` : ''}
+            <div><dt>${page.releasedAt ? 'Released' : 'Updated'}</dt><dd class="${isRecent(page.releasedAt || page.editedAt) ? 'fresh' : ''}">${releasedText}</dd></div>
+          </dl>
+          ${vaultName ? html`<p class="vault-hint">In the FAF client, open the mod vault and search for <strong>${vaultName}</strong>.</p>` : ''}
+          <div class="side-btns">
+            ${v?.repository && /^https:\/\//.test(v.repository) ? html`<a class="btn btn-small" href="${v.repository}" rel="noopener nofollow">Source code</a>` : ''}
+            <button type="button" class="btn btn-small" data-copy="${req.app.locals.publicUrl(req)}/${page.slug}">Copy link</button>
+          </div>
+        </div>
+        ${files.length ? testFiles(files) : ''}
+        ${listedIn.length || page.tags.length ? html`
+        <div class="side-card">
+          ${listedIn.length ? html`<p class="listed-in">Listed in ${listedIn.map((sec) => html`<a class="chip-link" href="/mods/${sec.slug}">${sec.title}</a>`)}</p>` : ''}
+          ${page.tags.length ? html`<ul class="tags" role="list" aria-label="Tags">${page.tags.map((t) => html`<li>${t}</li>`)}</ul>` : ''}
+        </div>` : ''}
+      </aside>
+
+      ${page.bodyHtml ? html`<div class="prose">${raw(renderBody(page.bodyHtml))}</div>` : ''}
+    </div>
 
     ${more.length ? html`
     <section class="related" aria-labelledby="more-h">

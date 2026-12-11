@@ -110,10 +110,10 @@ const send = (res, page, status = 200) => {
 app.get('/', (req, res) => {
   const links = db.prepare('SELECT * FROM links WHERE hidden = 0 ORDER BY position, id').all();
   const all = listPublished();
-  // One row per section shown on the home page. With one row it can be two
-  // card rows long; with several, each gets one so the page stays short.
+  // One row per section shown on the home page: 8 cards (one row on a full
+  // HD screen), or two rows when there's only one section.
   const homeSections = listSections().filter((s) => s.onHome);
-  const perRow = homeSections.length > 1 ? 5 : 10;
+  const perRow = homeSections.length > 1 ? 8 : 16;
   const rows = homeSections
     .map((section) => {
       const members = sectionMembers(section, all);

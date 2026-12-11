@@ -1,7 +1,26 @@
 // Small enhancements for the public pages. Everything still reads fine
 // without JavaScript.
 
+document.documentElement.classList.add('js');
+
 (function () {
+  // Phones: the side navigation is a top bar; the menu button opens it.
+  var navEl = document.getElementById('site-nav');
+  var menuBtn = navEl && navEl.querySelector('.menu-btn');
+  if (menuBtn) {
+    menuBtn.addEventListener('click', function () {
+      var open = navEl.classList.toggle('open');
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && navEl.classList.contains('open')) {
+        navEl.classList.remove('open');
+        menuBtn.setAttribute('aria-expanded', 'false');
+        menuBtn.focus();
+      }
+    });
+  }
+
   // Copy a page's link
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('[data-copy]');
